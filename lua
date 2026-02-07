@@ -5,6 +5,7 @@
 
 local d4vUI = Instance.new("ScreenGui")
 local MainFrame = Instance.new("Frame")
+local RemoteEvent = Instance.new("RemoteEvent")
 local Topbar = Instance.new("Frame")
 local Title = Instance.new("TextLabel")
 local Close = Instance.new("TextButton")
@@ -28,6 +29,9 @@ MainFrame.BorderColor3 = Color3.fromRGB(0, 0, 0)
 MainFrame.BorderSizePixel = 0
 MainFrame.Position = UDim2.new(0.37226826, 0, 0.352112681, 0)
 MainFrame.Size = UDim2.new(0, 369, 0, 295)
+
+RemoteEvent.Name = "ExecuteEvent"
+RemoteEvent.Parent = MainFrame
 
 Topbar.Name = "Topbar"
 Topbar.Parent = MainFrame
@@ -203,7 +207,7 @@ do -- nil.Loadstring
 		local compile = require(script:WaitForChild("Yueliang"))
 		local createExecutable = require(script:WaitForChild("FiOne"))
 		getfenv().script = nil
-		
+
 		return function(source, env)
 			local executable
 			local env = env or getfenv(2)
@@ -212,7 +216,7 @@ do -- nil.Loadstring
 				local compiledBytecode = compile(source, name)
 				executable = createExecutable(compiledBytecode, env)
 			end)
-			
+
 			if ran then
 				return setfenv(executable, env)
 			end
@@ -243,26 +247,26 @@ do -- nil.FiOne
 		along with this program.  If not, see <http://www.gnu.org/licenses/>.
 		]] --
 		local bit = bit or bit32 or require('bit')
-		
+
 		if not table.create then function table.create(_) return {} end end
-		
+
 		if not table.unpack then table.unpack = unpack end
-		
+
 		if not table.pack then function table.pack(...) return {n = select('#', ...), ...} end end
-		
+
 		if not table.move then
 			function table.move(src, first, last, offset, dst)
 				for i = 0, last - first do dst[offset + i] = src[first + i] end
 			end
 		end
-		
+
 		local lua_bc_to_state
 		local lua_wrap_state
 		local stm_lua_func
-		
+
 		-- SETLIST config
 		local FIELDS_PER_FLUSH = 50
-		
+
 		-- remap for better lookup
 		local OPCODE_RM = {
 			-- level 1
@@ -309,7 +313,7 @@ do -- nil.FiOne
 			[36] = 31, -- CLOSURE
 			[37] = 35, -- VARARG
 		}
-		
+
 		-- opcode types for getting values
 		local OPCODE_T = {
 			[0] = 'ABC',
@@ -351,7 +355,7 @@ do -- nil.FiOne
 			'ABx',
 			'ABC',
 		}
-		
+
 		local OPCODE_M = {
 			[0] = {b = 'OpArgR', c = 'OpArgN'},
 			{b = 'OpArgK', c = 'OpArgN'},
@@ -392,7 +396,7 @@ do -- nil.FiOne
 			{b = 'OpArgU', c = 'OpArgN'},
 			{b = 'OpArgU', c = 'OpArgN'},
 		}
-		
+
 		-- int rd_int_basic(string src, int s, int e, int d)
 		-- @src - Source binary string
 		-- @s - Start index of a little endian integer
@@ -400,21 +404,21 @@ do -- nil.FiOne
 		-- @d - Direction of the loop
 		local function rd_int_basic(src, s, e, d)
 			local num = 0
-		
+
 			-- if bb[l] > 127 then -- signed negative
 			-- 	num = num - 256 ^ l
 			-- 	bb[l] = bb[l] - 128
 			-- end
-		
+
 			for i = s, e, d do
 				local mul = 256 ^ math.abs(i - s)
-		
+
 				num = num + mul * string.byte(src, i, i)
 			end
-		
+
 			return num
 		end
-		
+
 		-- float rd_flt_basic(byte f1..8)
 		-- @f1..4 - The 4 bytes composing a little endian float
 		local function rd_flt_basic(f1, f2, f3, f4)
@@ -422,7 +426,7 @@ do -- nil.FiOne
 			local exp = bit.rshift(f3, 7) + bit.lshift(bit.band(f4, 0x7F), 1)
 			local frac = f1 + bit.lshift(f2, 8) + bit.lshift(bit.band(f3, 0x7F), 16)
 			local normal = 1
-		
+
 			if exp == 0 then
 				if frac == 0 then
 					return sign * 0
@@ -437,10 +441,10 @@ do -- nil.FiOne
 					return sign * (0 / 0)
 				end
 			end
-		
+
 			return sign * 2 ^ (exp - 127) * (1 + normal / 2 ^ 23)
 		end
-		
+
 		-- double rd_dbl_basic(byte f1..8)
 		-- @f1..8 - The 8 bytes composing a little endian double
 		local function rd_dbl_basic(f1, f2, f3, f4, f5, f6, f7, f8)
@@ -448,9 +452,9 @@ do -- nil.FiOne
 			local exp = bit.lshift(bit.band(f8, 0x7F), 4) + bit.rshift(f7, 4)
 			local frac = bit.band(f7, 0x0F) * 2 ^ 48
 			local normal = 1
-		
+
 			frac = frac + (f6 * 2 ^ 40) + (f5 * 2 ^ 32) + (f4 * 2 ^ 24) + (f3 * 2 ^ 16) + (f2 * 2 ^ 8) + f1 -- help
-		
+
 			if exp == 0 then
 				if frac == 0 then
 					return sign * 0
@@ -465,27 +469,27 @@ do -- nil.FiOne
 					return sign * (0 / 0)
 				end
 			end
-		
+
 			return sign * 2 ^ (exp - 1023) * (normal + frac / 2 ^ 52)
 		end
-		
+
 		-- int rd_int_le(string src, int s, int e)
 		-- @src - Source binary string
 		-- @s - Start index of a little endian integer
 		-- @e - End index of the integer
 		local function rd_int_le(src, s, e) return rd_int_basic(src, s, e - 1, 1) end
-		
+
 		-- int rd_int_be(string src, int s, int e)
 		-- @src - Source binary string
 		-- @s - Start index of a big endian integer
 		-- @e - End index of the integer
 		local function rd_int_be(src, s, e) return rd_int_basic(src, e - 1, s, -1) end
-		
+
 		-- float rd_flt_le(string src, int s)
 		-- @src - Source binary string
 		-- @s - Start index of little endian float
 		local function rd_flt_le(src, s) return rd_flt_basic(string.byte(src, s, s + 3)) end
-		
+
 		-- float rd_flt_be(string src, int s)
 		-- @src - Source binary string
 		-- @s - Start index of big endian float
@@ -493,12 +497,12 @@ do -- nil.FiOne
 			local f1, f2, f3, f4 = string.byte(src, s, s + 3)
 			return rd_flt_basic(f4, f3, f2, f1)
 		end
-		
+
 		-- double rd_dbl_le(string src, int s)
 		-- @src - Source binary string
 		-- @s - Start index of little endian double
 		local function rd_dbl_le(src, s) return rd_dbl_basic(string.byte(src, s, s + 7)) end
-		
+
 		-- double rd_dbl_be(string src, int s)
 		-- @src - Source binary string
 		-- @s - Start index of big endian double
@@ -506,45 +510,45 @@ do -- nil.FiOne
 			local f1, f2, f3, f4, f5, f6, f7, f8 = string.byte(src, s, s + 7) -- same
 			return rd_dbl_basic(f8, f7, f6, f5, f4, f3, f2, f1)
 		end
-		
+
 		-- to avoid nested ifs in deserializing
 		local float_types = {
 			[4] = {little = rd_flt_le, big = rd_flt_be},
 			[8] = {little = rd_dbl_le, big = rd_dbl_be},
 		}
-		
+
 		-- byte stm_byte(Stream S)
 		-- @S - Stream object to read from
 		local function stm_byte(S)
 			local idx = S.index
 			local bt = string.byte(S.source, idx, idx)
-		
+
 			S.index = idx + 1
 			return bt
 		end
-		
+
 		-- string stm_string(Stream S, int len)
 		-- @S - Stream object to read from
 		-- @len - Length of string being read
 		local function stm_string(S, len)
 			local pos = S.index + len
 			local str = string.sub(S.source, S.index, pos - 1)
-		
+
 			S.index = pos
 			return str
 		end
-		
+
 		-- string stm_lstring(Stream S)
 		-- @S - Stream object to read from
 		local function stm_lstring(S)
 			local len = S:s_szt()
 			local str
-		
+
 			if len ~= 0 then str = string.sub(stm_string(S, len), 1, -2) end
-		
+
 			return str
 		end
-		
+
 		-- fn cst_int_rdr(string src, int len, fn func)
 		-- @len - Length of type for reader
 		-- @func - Reader callback
@@ -553,11 +557,11 @@ do -- nil.FiOne
 				local pos = S.index + len
 				local int = func(S.source, S.index, pos)
 				S.index = pos
-		
+
 				return int
 			end
 		end
-		
+
 		-- fn cst_flt_rdr(string src, int len, fn func)
 		-- @len - Length of type for reader
 		-- @func - Reader callback
@@ -565,22 +569,22 @@ do -- nil.FiOne
 			return function(S)
 				local flt = func(S.source, S.index)
 				S.index = S.index + len
-		
+
 				return flt
 			end
 		end
-		
+
 		local function stm_inst_list(S)
 			local len = S:s_int()
 			local list = table.create(len)
-		
+
 			for i = 1, len do
 				local ins = S:s_ins()
 				local op = bit.band(ins, 0x3F)
 				local args = OPCODE_T[op]
 				local mode = OPCODE_M[op]
 				local data = {value = ins, op = OPCODE_RM[op], A = bit.band(bit.rshift(ins, 6), 0xFF)}
-		
+
 				if args == 'ABC' then
 					data.B = bit.band(bit.rshift(ins, 23), 0x1FF)
 					data.C = bit.band(bit.rshift(ins, 14), 0x1FF)
@@ -592,21 +596,21 @@ do -- nil.FiOne
 				elseif args == 'AsBx' then
 					data.sBx = bit.band(bit.rshift(ins, 14), 0x3FFFF) - 131071
 				end
-		
+
 				list[i] = data
 			end
-		
+
 			return list
 		end
-		
+
 		local function stm_const_list(S)
 			local len = S:s_int()
 			local list = table.create(len)
-		
+
 			for i = 1, len do
 				local tt = stm_byte(S)
 				local k
-		
+
 				if tt == 1 then
 					k = stm_byte(S) ~= 0
 				elseif tt == 3 then
@@ -614,92 +618,92 @@ do -- nil.FiOne
 				elseif tt == 4 then
 					k = stm_lstring(S)
 				end
-		
+
 				list[i] = k -- offset +1 during instruction decode
 			end
-		
+
 			return list
 		end
-		
+
 		local function stm_sub_list(S, src)
 			local len = S:s_int()
 			local list = table.create(len)
-		
+
 			for i = 1, len do
 				list[i] = stm_lua_func(S, src) -- offset +1 in CLOSURE
 			end
-		
+
 			return list
 		end
-		
+
 		local function stm_line_list(S)
 			local len = S:s_int()
 			local list = table.create(len)
-		
+
 			for i = 1, len do list[i] = S:s_int() end
-		
+
 			return list
 		end
-		
+
 		local function stm_loc_list(S)
 			local len = S:s_int()
 			local list = table.create(len)
-		
+
 			for i = 1, len do list[i] = {varname = stm_lstring(S), startpc = S:s_int(), endpc = S:s_int()} end
-		
+
 			return list
 		end
-		
+
 		local function stm_upval_list(S)
 			local len = S:s_int()
 			local list = table.create(len)
-		
+
 			for i = 1, len do list[i] = stm_lstring(S) end
-		
+
 			return list
 		end
-		
+
 		function stm_lua_func(S, psrc)
 			local proto = {}
 			local src = stm_lstring(S) or psrc -- source is propagated
-		
+
 			proto.source = src -- source name
-		
+
 			S:s_int() -- line defined
 			S:s_int() -- last line defined
-		
+
 			proto.num_upval = stm_byte(S) -- num upvalues
 			proto.num_param = stm_byte(S) -- num params
-		
+
 			stm_byte(S) -- vararg flag
 			proto.max_stack = stm_byte(S) -- max stack size
-		
+
 			proto.code = stm_inst_list(S)
 			proto.const = stm_const_list(S)
 			proto.subs = stm_sub_list(S, src)
 			proto.lines = stm_line_list(S)
-		
+
 			stm_loc_list(S)
 			stm_upval_list(S)
-		
+
 			-- post process optimization
 			for _, v in ipairs(proto.code) do
 				if v.is_K then
 					v.const = proto.const[v.Bx + 1] -- offset for 1 based index
 				else
 					if v.is_KB then v.const_B = proto.const[v.B - 0xFF] end
-		
+
 					if v.is_KC then v.const_C = proto.const[v.C - 0xFF] end
 				end
 			end
-		
+
 			return proto
 		end
-		
+
 		function lua_bc_to_state(src)
 			-- func reader
 			local rdr_func
-		
+
 			-- header flags
 			local little
 			local size_int
@@ -707,30 +711,30 @@ do -- nil.FiOne
 			local size_ins
 			local size_num
 			local flag_int
-		
+
 			-- stream object
 			local stream = {
 				-- data
 				index = 1,
 				source = src,
 			}
-		
+
 			assert(stm_string(stream, 4) == '\27Lua', 'invalid Lua signature')
 			assert(stm_byte(stream) == 0x51, 'invalid Lua version')
 			assert(stm_byte(stream) == 0, 'invalid Lua format')
-		
+
 			little = stm_byte(stream) ~= 0
 			size_int = stm_byte(stream)
 			size_szt = stm_byte(stream)
 			size_ins = stm_byte(stream)
 			size_num = stm_byte(stream)
 			flag_int = stm_byte(stream) ~= 0
-		
+
 			rdr_func = little and rd_int_le or rd_int_be
 			stream.s_int = cst_int_rdr(size_int, rdr_func)
 			stream.s_szt = cst_int_rdr(size_szt, rdr_func)
 			stream.s_ins = cst_int_rdr(size_ins, rdr_func)
-		
+
 			if flag_int then
 				stream.s_num = cst_int_rdr(size_num, rdr_func)
 			elseif float_types[size_num] then
@@ -738,10 +742,10 @@ do -- nil.FiOne
 			else
 				error('unsupported float size')
 			end
-		
+
 			return stm_lua_func(stream, '@virtual')
 		end
-		
+
 		local function close_lua_upvalues(list, index)
 			for i, uv in pairs(list) do
 				if uv.index >= index then
@@ -752,40 +756,40 @@ do -- nil.FiOne
 				end
 			end
 		end
-		
+
 		local function open_lua_upvalue(list, index, memory)
 			local prev = list[index]
-		
+
 			if not prev then
 				prev = {index = index, store = memory}
 				list[index] = prev
 			end
-		
+
 			return prev
 		end
-		
+
 		local function on_lua_error(failed, err)
 			local src = failed.source
 			local line = failed.lines[failed.pc - 1]
-		
+
 			error(string.format('%s:%i: %s', src, line, err), 0)
 		end
-		
+
 		local function run_lua_func(state, env, upvals)
 			local code = state.code
 			local subs = state.subs
 			local vararg = state.vararg
-		
+
 			local top_index = -1
 			local open_list = {}
 			local memory = state.memory
 			local pc = state.pc
-		
+
 			while true do
 				local inst = code[pc]
 				local op = inst.op
 				pc = pc + 1
-		
+
 				if op < 18 then
 					if op < 8 then
 						if op < 3 then
@@ -795,24 +799,24 @@ do -- nil.FiOne
 							elseif op > 1 then
 								--[[GETUPVAL]]
 								local uv = upvals[inst.B]
-		
+
 								memory[inst.A] = uv.store[uv.index]
 							else
 								--[[ADD]]
 								local lhs, rhs
-		
+
 								if inst.is_KB then
 									lhs = inst.const_B
 								else
 									lhs = memory[inst.B]
 								end
-		
+
 								if inst.is_KC then
 									rhs = inst.const_C
 								else
 									rhs = memory[inst.C]
 								end
-		
+
 								memory[inst.A] = lhs + rhs
 							end
 						elseif op > 3 then
@@ -822,13 +826,13 @@ do -- nil.FiOne
 									local A = inst.A
 									local B = inst.B
 									local index
-		
+
 									if inst.is_KC then
 										index = inst.const_C
 									else
 										index = memory[inst.C]
 									end
-		
+
 									memory[A + 1] = memory[B]
 									memory[A] = memory[B][index]
 								else
@@ -838,30 +842,30 @@ do -- nil.FiOne
 							elseif op > 6 then
 								--[[GETTABLE]]
 								local index
-		
+
 								if inst.is_KC then
 									index = inst.const_C
 								else
 									index = memory[inst.C]
 								end
-		
+
 								memory[inst.A] = memory[inst.B][index]
 							else
 								--[[SUB]]
 								local lhs, rhs
-		
+
 								if inst.is_KB then
 									lhs = inst.const_B
 								else
 									lhs = memory[inst.B]
 								end
-		
+
 								if inst.is_KC then
 									rhs = inst.const_C
 								else
 									rhs = memory[inst.C]
 								end
-		
+
 								memory[inst.A] = lhs - rhs
 							end
 						else --[[MOVE]]
@@ -879,45 +883,45 @@ do -- nil.FiOne
 									local B = inst.B
 									local C = inst.C
 									local params
-		
+
 									if B == 0 then
 										params = top_index - A
 									else
 										params = B - 1
 									end
-		
+
 									local ret_list = table.pack(memory[A](table.unpack(memory, A + 1, A + params)))
 									local ret_num = ret_list.n
-		
+
 									if C == 0 then
 										top_index = A + ret_num - 1
 									else
 										ret_num = C - 1
 									end
-		
+
 									table.move(ret_list, 1, ret_num, A, memory)
 								else
 									--[[SETUPVAL]]
 									local uv = upvals[inst.B]
-		
+
 									uv.store[uv.index] = memory[inst.A]
 								end
 							else
 								--[[MUL]]
 								local lhs, rhs
-		
+
 								if inst.is_KB then
 									lhs = inst.const_B
 								else
 									lhs = memory[inst.B]
 								end
-		
+
 								if inst.is_KC then
 									rhs = inst.const_C
 								else
 									rhs = memory[inst.C]
 								end
-		
+
 								memory[inst.A] = lhs * rhs
 							end
 						elseif op > 13 then
@@ -927,32 +931,32 @@ do -- nil.FiOne
 									local A = inst.A
 									local B = inst.B
 									local params
-		
+
 									if B == 0 then
 										params = top_index - A
 									else
 										params = B - 1
 									end
-		
+
 									close_lua_upvalues(open_list, 0)
-		
+
 									return memory[A](table.unpack(memory, A + 1, A + params))
 								else
 									--[[SETTABLE]]
 									local index, value
-		
+
 									if inst.is_KB then
 										index = inst.const_B
 									else
 										index = memory[inst.B]
 									end
-		
+
 									if inst.is_KC then
 										value = inst.const_C
 									else
 										value = memory[inst.C]
 									end
-		
+
 									memory[inst.A][index] = value
 								end
 							elseif op > 16 then
@@ -961,19 +965,19 @@ do -- nil.FiOne
 							else
 								--[[DIV]]
 								local lhs, rhs
-		
+
 								if inst.is_KB then
 									lhs = inst.const_B
 								else
 									lhs = memory[inst.B]
 								end
-		
+
 								if inst.is_KC then
 									rhs = inst.const_C
 								else
 									rhs = memory[inst.C]
 								end
-		
+
 								memory[inst.A] = lhs / rhs
 							end
 						else
@@ -987,13 +991,13 @@ do -- nil.FiOne
 						local index = memory[A] + step
 						local limit = memory[A + 1]
 						local loops
-		
+
 						if step == math.abs(step) then
 							loops = index <= limit
 						else
 							loops = index >= limit
 						end
-		
+
 						if loops then
 							memory[A] = index
 							memory[A + 3] = index
@@ -1012,41 +1016,41 @@ do -- nil.FiOne
 									local A = inst.A
 									local B = inst.B
 									local len
-		
+
 									if B == 0 then
 										len = top_index - A + 1
 									else
 										len = B - 1
 									end
-		
+
 									close_lua_upvalues(open_list, 0)
-		
+
 									return table.unpack(memory, A, A + len - 1)
 								else
 									--[[CONCAT]]
 									local B = inst.B
 									local str = memory[B]
-		
+
 									for i = B + 1, inst.C do str = str .. memory[i] end
-		
+
 									memory[inst.A] = str
 								end
 							else
 								--[[MOD]]
 								local lhs, rhs
-		
+
 								if inst.is_KB then
 									lhs = inst.const_B
 								else
 									lhs = memory[inst.B]
 								end
-		
+
 								if inst.is_KC then
 									rhs = inst.const_C
 								else
 									rhs = memory[inst.C]
 								end
-		
+
 								memory[inst.A] = lhs % rhs
 							end
 						elseif op > 23 then
@@ -1057,64 +1061,64 @@ do -- nil.FiOne
 								else
 									--[[EQ]]
 									local lhs, rhs
-		
+
 									if inst.is_KB then
 										lhs = inst.const_B
 									else
 										lhs = memory[inst.B]
 									end
-		
+
 									if inst.is_KC then
 										rhs = inst.const_C
 									else
 										rhs = memory[inst.C]
 									end
-		
+
 									if (lhs == rhs) == (inst.A ~= 0) then pc = pc + code[pc].sBx end
-		
+
 									pc = pc + 1
 								end
 							elseif op > 26 then
 								--[[LT]]
 								local lhs, rhs
-		
+
 								if inst.is_KB then
 									lhs = inst.const_B
 								else
 									lhs = memory[inst.B]
 								end
-		
+
 								if inst.is_KC then
 									rhs = inst.const_C
 								else
 									rhs = memory[inst.C]
 								end
-		
+
 								if (lhs < rhs) == (inst.A ~= 0) then pc = pc + code[pc].sBx end
-		
+
 								pc = pc + 1
 							else
 								--[[POW]]
 								local lhs, rhs
-		
+
 								if inst.is_KB then
 									lhs = inst.const_B
 								else
 									lhs = memory[inst.B]
 								end
-		
+
 								if inst.is_KC then
 									rhs = inst.const_C
 								else
 									rhs = memory[inst.C]
 								end
-		
+
 								memory[inst.A] = lhs ^ rhs
 							end
 						else
 							--[[LOADBOOL]]
 							memory[inst.A] = inst.B ~= 0
-		
+
 							if inst.C ~= 0 then pc = pc + 1 end
 						end
 					elseif op > 28 then
@@ -1122,21 +1126,21 @@ do -- nil.FiOne
 							if op < 30 then
 								--[[LE]]
 								local lhs, rhs
-		
+
 								if inst.is_KB then
 									lhs = inst.const_B
 								else
 									lhs = memory[inst.B]
 								end
-		
+
 								if inst.is_KC then
 									rhs = inst.const_C
 								else
 									rhs = memory[inst.C]
 								end
-		
+
 								if (lhs <= rhs) == (inst.A ~= 0) then pc = pc + code[pc].sBx end
-		
+
 								pc = pc + 1
 							elseif op > 30 then
 								if op < 32 then
@@ -1144,29 +1148,29 @@ do -- nil.FiOne
 									local sub = subs[inst.Bx + 1] -- offset for 1 based index
 									local nups = sub.num_upval
 									local uvlist
-		
+
 									if nups ~= 0 then
 										uvlist = {}
-		
+
 										for i = 1, nups do
 											local pseudo = code[pc + i - 1]
-		
+
 											if pseudo.op == OPCODE_RM[0] then -- @MOVE
 												uvlist[i - 1] = open_lua_upvalue(open_list, pseudo.B, memory)
 											elseif pseudo.op == OPCODE_RM[4] then -- @GETUPVAL
 												uvlist[i - 1] = upvals[pseudo.B]
 											end
 										end
-		
+
 										pc = pc + nups
 									end
-		
+
 									memory[inst.A] = lua_wrap_state(sub, env, uvlist)
 								else
 									--[[TESTSET]]
 									local A = inst.A
 									local B = inst.B
-		
+
 									if (not memory[B]) ~= (inst.C ~= 0) then
 										memory[A] = memory[B]
 										pc = pc + code[pc].sBx
@@ -1183,26 +1187,26 @@ do -- nil.FiOne
 									--[[VARARG]]
 									local A = inst.A
 									local len = inst.B
-		
+
 									if len == 0 then
 										len = vararg.len
 										top_index = A + len - 1
 									end
-		
+
 									table.move(vararg.list, 1, len, A, memory)
 								else
 									--[[FORPREP]]
 									local A = inst.A
 									local init, limit, step
-		
+
 									init = assert(tonumber(memory[A]), '`for` initial value must be a number')
 									limit = assert(tonumber(memory[A + 1]), '`for` limit must be a number')
 									step = assert(tonumber(memory[A + 2]), '`for` step must be a number')
-		
+
 									memory[A] = init - step
 									memory[A + 1] = limit
 									memory[A + 2] = step
-		
+
 									pc = pc + inst.sBx
 								end
 							elseif op > 36 then
@@ -1212,16 +1216,16 @@ do -- nil.FiOne
 								local len = inst.B
 								local tab = memory[A]
 								local offset
-		
+
 								if len == 0 then len = top_index - A end
-		
+
 								if C == 0 then
 									C = inst[pc].value
 									pc = pc + 1
 								end
-		
+
 								offset = (C - 1) * FIELDS_PER_FLUSH
-		
+
 								table.move(memory, A + 1, A + len, offset + 1, tab)
 							else
 								--[[NOT]]
@@ -1236,61 +1240,61 @@ do -- nil.FiOne
 						--[[TFORLOOP]]
 						local A = inst.A
 						local base = A + 3
-		
+
 						local vals = {memory[A](memory[A + 1], memory[A + 2])}
-		
+
 						table.move(vals, 1, inst.C, base, memory)
-		
+
 						if memory[base] ~= nil then
 							memory[A + 2] = memory[base]
 							pc = pc + code[pc].sBx
 						end
-		
+
 						pc = pc + 1
 					end
 				else
 					--[[JMP]]
 					pc = pc + inst.sBx
 				end
-		
+
 				state.pc = pc
 			end
 		end
-		
+
 		function lua_wrap_state(proto, env, upval)
 			local function wrapped(...)
 				local passed = table.pack(...)
 				local memory = table.create(proto.max_stack)
 				local vararg = {len = 0, list = {}}
-		
+
 				table.move(passed, 1, proto.num_param, 0, memory)
-		
+
 				if proto.num_param < passed.n then
 					local start = proto.num_param + 1
 					local len = passed.n - proto.num_param
-		
+
 					vararg.len = len
 					table.move(passed, start, start + len - 1, 1, vararg.list)
 				end
-		
+
 				local state = {vararg = vararg, memory = memory, code = proto.code, subs = proto.subs, pc = 1}
-		
+
 				local result = table.pack(pcall(run_lua_func, state, env, upval))
-		
+
 				if result[1] then
 					return table.unpack(result, 2, result.n)
 				else
 					local failed = {pc = state.pc, source = proto.source, lines = proto.lines}
-		
+
 					on_lua_error(failed, result[2])
-		
+
 					return
 				end
 			end
-		
+
 			return wrapped
 		end
-		
+
 		return function(bCode, env)
 			return lua_wrap_state(lua_bc_to_state(bCode), env or getfenv(0))
 		end
@@ -1303,8 +1307,8 @@ do -- nil.Yueliang
 	local function module_script()
 		-- Adapted from the amazing Yueliang project
 		-- http://yueliang.luaforge.net/
-		
-		
+
+
 		--[[--------------------------------------------------------------------
 		
 		luac.lua
@@ -1318,13 +1322,13 @@ do -- nil.Yueliang
 		See the ChangeLog for more information.
 		
 		----------------------------------------------------------------------]]
-		
+
 		--[[--------------------------------------------------------------------
 		-- Notes:
 		-- * based on luac.lua in the test directory of the 5.1.2 distribution
 		-- * usage: lua luac.lua file.lua
 		----------------------------------------------------------------------]]
-		
+
 		------------------------------------------------------------------------
 		-- load and initialize the required modules
 		------------------------------------------------------------------------
@@ -1335,19 +1339,19 @@ do -- nil.Yueliang
 		local luaU = {}
 		local luaK = {}
 		local size_size_t = 8
-		
-		
+
+
 		-- currently asserts are enabled because the codebase hasn't been tested
 		-- much (if you don't want asserts, just comment them out)
 		local function lua_assert(test)
 			if not test then error("assertion failed!") end
 		end
-		
-		
-		
+
+
+
 		-- dofile("lzio.lua")
-		
-		
+
+
 		------------------------------------------------------------------------
 		-- * reader() should return a string, or nil if nothing else to parse.
 		--   Additional data can be set only during stream initialization
@@ -1358,7 +1362,7 @@ do -- nil.Yueliang
 		-- * This Lua chunk reader implementation:
 		--   returns string or nil, no arguments to function
 		------------------------------------------------------------------------
-		
+
 		------------------------------------------------------------------------
 		-- create a chunk reader from a source string
 		------------------------------------------------------------------------
@@ -1371,7 +1375,7 @@ do -- nil.Yueliang
 				return data
 			end
 		end
-		
+
 		------------------------------------------------------------------------
 		-- create a chunk reader from a source file
 		------------------------------------------------------------------------
@@ -1386,19 +1390,19 @@ do -- nil.Yueliang
 		--     return buff
 		--   end
 		-- end
-		
+
 		function luaZ:make_getF(source)
 			local LUAL_BUFFERSIZE = 512
 			local pos = 1
-		
+
 			return function() -- chunk reader anonymous function here
 				local buff = source:sub(pos, pos + LUAL_BUFFERSIZE - 1)
 				pos = math.min(#source + 1, pos + LUAL_BUFFERSIZE)
 				return buff
 			end
 		end
-		
-		
+
+
 		------------------------------------------------------------------------
 		-- creates a zio input stream
 		-- returns the ZIO structure, z
@@ -1414,7 +1418,7 @@ do -- nil.Yueliang
 			z.p = 0
 			return z
 		end
-		
+
 		------------------------------------------------------------------------
 		-- fill up input buffer
 		------------------------------------------------------------------------
@@ -1425,7 +1429,7 @@ do -- nil.Yueliang
 			z.n, z.p = #buff - 1, 1
 			return string.sub(buff, 1, 1)
 		end
-		
+
 		------------------------------------------------------------------------
 		-- get next character from the input stream
 		-- * local n, p are used to optimize code generation
@@ -1439,20 +1443,20 @@ do -- nil.Yueliang
 				return self:fill(z)
 			end
 		end
-		
-		
-		
-		
-		
+
+
+
+
+
 		-- dofile("llex.lua")
-		
+
 		-- FIRST_RESERVED is not required as tokens are manipulated as strings
 		-- TOKEN_LEN deleted; maximum length of a reserved word not needed
-		
+
 		------------------------------------------------------------------------
 		-- "ORDER RESERVED" deleted; enumeration in one place: luaX.RESERVED
 		------------------------------------------------------------------------
-		
+
 		-- terminal symbols denoted by reserved words: TK_AND to TK_WHILE
 		-- other terminal symbols: TK_NAME to TK_EOS
 		luaX.RESERVED = [[
@@ -1487,9 +1491,9 @@ do -- nil.Yueliang
 		TK_NUMBER <number>
 		TK_STRING <string>
 		TK_EOS <eof>]]
-		
+
 		-- NUM_RESERVED is not required; number of reserved words
-		
+
 		--[[--------------------------------------------------------------------
 		-- Instead of passing seminfo, the Token struct (e.g. ls.t) is passed
 		-- so that lexer functions can use its table element, ls.t.seminfo
@@ -1514,15 +1518,15 @@ do -- nil.Yueliang
 		--   decpoint -- locale decimal point
 		--   nestlevel  -- level of nested non-terminals
 		----------------------------------------------------------------------]]
-		
+
 		-- luaX.tokens (was luaX_tokens) is now a hash; see luaX:init
-		
+
 		luaX.MAXSRC = 80
 		luaX.MAX_INT = 2147483645       -- constants from elsewhere (see above)
 		luaX.LUA_QS = "'%s'"
 		luaX.LUA_COMPAT_LSTR = 1
 		--luaX.MAX_SIZET = 4294967293
-		
+
 		------------------------------------------------------------------------
 		-- initialize lexer
 		-- * original luaX_init has code to create and register token strings
@@ -1539,7 +1543,7 @@ do -- nil.Yueliang
 			self.tokens = tokens
 			self.enums = enums
 		end
-		
+
 		------------------------------------------------------------------------
 		-- returns a suitably-formatted chunk name or id
 		-- * from lobject.c, used in llex.c and ldebug.c
@@ -1577,13 +1581,13 @@ do -- nil.Yueliang
 			end
 			return out
 		end
-		
+
 		--[[--------------------------------------------------------------------
 		-- Support functions for lexer
 		-- * all lexer errors eventually reaches lexerror:
 				 syntaxerror -> lexerror
 		----------------------------------------------------------------------]]
-		
+
 		------------------------------------------------------------------------
 		-- look up token and return keyword if found (also called by parser)
 		------------------------------------------------------------------------
@@ -1597,7 +1601,7 @@ do -- nil.Yueliang
 				return self.tokens[token]
 			end
 		end
-		
+
 		------------------------------------------------------------------------
 		-- throws a lexer error
 		-- * txtToken has been made local to luaX:lexerror
@@ -1621,7 +1625,7 @@ do -- nil.Yueliang
 			-- luaD_throw(ls->L, LUA_ERRSYNTAX)
 			error(msg)
 		end
-		
+
 		------------------------------------------------------------------------
 		-- throws a syntax error (mainly called by parser)
 		-- * ls.t.token has to be set by the function calling luaX:llex
@@ -1630,14 +1634,14 @@ do -- nil.Yueliang
 		function luaX:syntaxerror(ls, msg)
 			self:lexerror(ls, msg, ls.t.token)
 		end
-		
+
 		------------------------------------------------------------------------
 		-- move on to next line
 		------------------------------------------------------------------------
 		function luaX:currIsNewline(ls)
 			return ls.current == "\n" or ls.current == "\r"
 		end
-		
+
 		function luaX:inclinenumber(ls)
 			local old = ls.current
 			-- lua_assert(currIsNewline(ls))
@@ -1650,7 +1654,7 @@ do -- nil.Yueliang
 				self:syntaxerror(ls, "chunk has too many lines")
 			end
 		end
-		
+
 		------------------------------------------------------------------------
 		-- initializes an input stream for lexing
 		-- * if ls (the lexer state) is passed as a table, then it is filled in,
@@ -1671,11 +1675,11 @@ do -- nil.Yueliang
 			ls.source = source
 			self:nextc(ls)  -- read first char
 		end
-		
+
 		--[[--------------------------------------------------------------------
 		-- LEXICAL ANALYZER
 		----------------------------------------------------------------------]]
-		
+
 		------------------------------------------------------------------------
 		-- checks if current character read is found in the set 'set'
 		------------------------------------------------------------------------
@@ -1686,7 +1690,7 @@ do -- nil.Yueliang
 			self:save_and_next(ls)
 			return true
 		end
-		
+
 		------------------------------------------------------------------------
 		-- retrieve next token, checking the lookahead buffer if necessary
 		-- * note that the macro next(ls) in llex.c is now luaX:nextc
@@ -1703,7 +1707,7 @@ do -- nil.Yueliang
 				ls.t.token = self:llex(ls, ls.t)  -- read next token
 			end
 		end
-		
+
 		------------------------------------------------------------------------
 		-- fill in the lookahead buffer
 		-- * utilized used in lparser.c:constructor
@@ -1712,7 +1716,7 @@ do -- nil.Yueliang
 			-- lua_assert(ls.lookahead.token == "TK_EOS")
 			ls.lookahead.token = self:llex(ls, ls.lookahead)
 		end
-		
+
 		------------------------------------------------------------------------
 		-- gets the next character and returns it
 		-- * this is the next() macro in llex.c; see notes at the beginning
@@ -1722,13 +1726,13 @@ do -- nil.Yueliang
 			ls.current = c
 			return c
 		end
-		
+
 		------------------------------------------------------------------------
 		-- saves the given character into the token buffer
 		-- * buffer handling code removed, not used in this implementation
 		-- * test for maximum token buffer length not used, makes things faster
 		------------------------------------------------------------------------
-		
+
 		function luaX:save(ls, c)
 			local buff = ls.buff
 			-- if you want to use this, please uncomment luaX.MAX_SIZET further up
@@ -1737,7 +1741,7 @@ do -- nil.Yueliang
 			--end
 			ls.buff = buff..c
 		end
-		
+
 		------------------------------------------------------------------------
 		-- save current character into token buffer, grabs next character
 		-- * like luaX:nextc, returns the character read for convenience
@@ -1746,13 +1750,13 @@ do -- nil.Yueliang
 			self:save(ls, ls.current)
 			return self:nextc(ls)
 		end
-		
+
 		------------------------------------------------------------------------
 		-- LUA_NUMBER
 		-- * luaX:read_numeral is the main lexer function to read a number
 		-- * luaX:str2d, luaX:buffreplace, luaX:trydecpoint are support functions
 		------------------------------------------------------------------------
-		
+
 		------------------------------------------------------------------------
 		-- string to number converter (was luaO_str2d from lobject.c)
 		-- * returns the number, nil if fails (originally returns a boolean)
@@ -1774,7 +1778,7 @@ do -- nil.Yueliang
 			end
 			return nil
 		end
-		
+
 		------------------------------------------------------------------------
 		-- single-character replacement, for locale-aware decimal points
 		------------------------------------------------------------------------
@@ -1787,7 +1791,7 @@ do -- nil.Yueliang
 			end
 			ls.buff = result
 		end
-		
+
 		------------------------------------------------------------------------
 		-- Attempt to convert a number by translating '.' decimal points to
 		-- the decimal point character used by the current locale. This is not
@@ -1809,7 +1813,7 @@ do -- nil.Yueliang
 				self:lexerror(ls, "malformed number", "TK_NUMBER")
 			end
 		end
-		
+
 		------------------------------------------------------------------------
 		-- main number conversion function
 		-- * "^%w$" needed in the scan in order to detect "EOZ"
@@ -1832,7 +1836,7 @@ do -- nil.Yueliang
 				self:trydecpoint(ls, Token) -- try to update decimal point separator
 			end
 		end
-		
+
 		------------------------------------------------------------------------
 		-- count separators ("=") in a long string delimiter
 		-- * used by luaX:read_long_string
@@ -1848,7 +1852,7 @@ do -- nil.Yueliang
 			end
 			return (ls.current == s) and count or (-count) - 1
 		end
-		
+
 		------------------------------------------------------------------------
 		-- reads a long string or long comment
 		------------------------------------------------------------------------
@@ -1907,12 +1911,12 @@ do -- nil.Yueliang
 				Token.seminfo = string.sub(ls.buff, p, -p)
 			end
 		end
-		
+
 		------------------------------------------------------------------------
 		-- reads a string
 		-- * has been restructured significantly compared to the original C code
 		------------------------------------------------------------------------
-		
+
 		function luaX:read_string(ls, del, Token)
 			self:save_and_next(ls)
 			while ls.current ~= del do
@@ -1954,7 +1958,7 @@ do -- nil.Yueliang
 			self:save_and_next(ls)  -- skip delimiter
 			Token.seminfo = string.sub(ls.buff, 2, -2)
 		end
-		
+
 		------------------------------------------------------------------------
 		-- main lexer function
 		------------------------------------------------------------------------
@@ -2061,14 +2065,14 @@ do -- nil.Yueliang
 				end--if c
 			end--while
 		end
-		
-		
-		
-		
-		
+
+
+
+
+
 		--dofile("lopcodes.lua")
-		
-		
+
+
 		--[[
 		===========================================================================
 			We assume that instructions are unsigned numbers.
@@ -2087,9 +2091,9 @@ do -- nil.Yueliang
 			unsigned argument.
 		===========================================================================
 		--]]
-		
+
 		luaP.OpMode = { iABC = 0, iABx = 1, iAsBx = 2 }  -- basic instruction format
-		
+
 		------------------------------------------------------------------------
 		-- size and position of opcode arguments.
 		-- * WARNING size and position is hard-coded elsewhere in this script
@@ -2098,15 +2102,15 @@ do -- nil.Yueliang
 		luaP.SIZE_B  = 9
 		luaP.SIZE_Bx = luaP.SIZE_C + luaP.SIZE_B
 		luaP.SIZE_A  = 8
-		
+
 		luaP.SIZE_OP = 6
-		
+
 		luaP.POS_OP = 0
 		luaP.POS_A  = luaP.POS_OP + luaP.SIZE_OP
 		luaP.POS_C  = luaP.POS_A + luaP.SIZE_A
 		luaP.POS_B  = luaP.POS_C + luaP.SIZE_C
 		luaP.POS_Bx = luaP.POS_C
-		
+
 		------------------------------------------------------------------------
 		-- limits for opcode arguments.
 		-- we use (signed) int to manipulate most arguments,
@@ -2114,19 +2118,19 @@ do -- nil.Yueliang
 		------------------------------------------------------------------------
 		-- removed "#if SIZE_Bx < BITS_INT-1" test, assume this script is
 		-- running on a Lua VM with double or int as LUA_NUMBER
-		
+
 		luaP.MAXARG_Bx  = math.ldexp(1, luaP.SIZE_Bx) - 1
 		luaP.MAXARG_sBx = math.floor(luaP.MAXARG_Bx / 2)  -- 'sBx' is signed
-		
+
 		luaP.MAXARG_A = math.ldexp(1, luaP.SIZE_A) - 1
 		luaP.MAXARG_B = math.ldexp(1, luaP.SIZE_B) - 1
 		luaP.MAXARG_C = math.ldexp(1, luaP.SIZE_C) - 1
-		
+
 		-- creates a mask with 'n' 1 bits at position 'p'
 		-- MASK1(n,p) deleted, not required
 		-- creates a mask with 'n' 0 bits at position 'p'
 		-- MASK0(n,p) deleted, not required
-		
+
 		--[[--------------------------------------------------------------------
 			Visual representation for reference:
 		
@@ -2140,7 +2144,7 @@ do -- nil.Yueliang
 				+-----+-----+-----+----------+
 		
 		----------------------------------------------------------------------]]
-		
+
 		------------------------------------------------------------------------
 		-- the following macros help to manipulate instructions
 		-- * changed to a table object representation, very clean compared to
@@ -2148,34 +2152,34 @@ do -- nil.Yueliang
 		-- * Bx is a separate element from B and C, since there is never a need
 		--   to split Bx in the parser or code generator
 		------------------------------------------------------------------------
-		
+
 		-- these accept or return opcodes in the form of string names
 		function luaP:GET_OPCODE(i) return self.ROpCode[i.OP] end
 		function luaP:SET_OPCODE(i, o) i.OP = self.OpCode[o] end
-		
+
 		function luaP:GETARG_A(i) return i.A end
 		function luaP:SETARG_A(i, u) i.A = u end
-		
+
 		function luaP:GETARG_B(i) return i.B end
 		function luaP:SETARG_B(i, b) i.B = b end
-		
+
 		function luaP:GETARG_C(i) return i.C end
 		function luaP:SETARG_C(i, b) i.C = b end
-		
+
 		function luaP:GETARG_Bx(i) return i.Bx end
 		function luaP:SETARG_Bx(i, b) i.Bx = b end
-		
+
 		function luaP:GETARG_sBx(i) return i.Bx - self.MAXARG_sBx end
 		function luaP:SETARG_sBx(i, b) i.Bx = b + self.MAXARG_sBx end
-		
+
 		function luaP:CREATE_ABC(o,a,b,c)
 			return {OP = self.OpCode[o], A = a, B = b, C = c}
 		end
-		
+
 		function luaP:CREATE_ABx(o,a,bc)
 			return {OP = self.OpCode[o], A = a, Bx = bc}
 		end
-		
+
 		------------------------------------------------------------------------
 		-- create an instruction from a number (for OP_SETLIST)
 		------------------------------------------------------------------------
@@ -2186,7 +2190,7 @@ do -- nil.Yueliang
 			c = (c - a) / 256
 			return self:CREATE_ABx(o, a, c)
 		end
-		
+
 		------------------------------------------------------------------------
 		-- returns a 4-char string little-endian encoded form of an instruction
 		------------------------------------------------------------------------
@@ -2205,7 +2209,7 @@ do -- nil.Yueliang
 			local c3 = (I - c2) / 256
 			return string.char(c0, c1, c2, c3)
 		end
-		
+
 		------------------------------------------------------------------------
 		-- decodes a 4-char little-endian string into an instruction struct
 		------------------------------------------------------------------------
@@ -2228,41 +2232,41 @@ do -- nil.Yueliang
 			end
 			return i
 		end
-		
+
 		------------------------------------------------------------------------
 		-- Macros to operate RK indices
 		-- * these use arithmetic instead of bit ops
 		------------------------------------------------------------------------
-		
+
 		-- this bit 1 means constant (0 means register)
 		luaP.BITRK = math.ldexp(1, luaP.SIZE_B - 1)
-		
+
 		-- test whether value is a constant
 		function luaP:ISK(x) return x >= self.BITRK end
-		
+
 		-- gets the index of the constant
 		function luaP:INDEXK(r) return x - self.BITRK end
-		
+
 		luaP.MAXINDEXRK = luaP.BITRK - 1
-		
+
 		-- code a constant index as a RK value
 		function luaP:RKASK(x) return x + self.BITRK end
-		
+
 		------------------------------------------------------------------------
 		-- invalid register that fits in 8 bits
 		------------------------------------------------------------------------
 		luaP.NO_REG = luaP.MAXARG_A
-		
+
 		------------------------------------------------------------------------
 		-- R(x) - register
 		-- Kst(x) - constant (in constant table)
 		-- RK(x) == if ISK(x) then Kst(INDEXK(x)) else R(x)
 		------------------------------------------------------------------------
-		
+
 		------------------------------------------------------------------------
 		-- grep "ORDER OP" if you change these enums
 		------------------------------------------------------------------------
-		
+
 		--[[--------------------------------------------------------------------
 		Lua virtual machine opcodes (enum OpCode):
 		------------------------------------------------------------------------
@@ -2309,11 +2313,11 @@ do -- nil.Yueliang
 		OP_CLOSURE    A Bx    R(A) := closure(KPROTO[Bx], R(A), ... ,R(A+n))
 		OP_VARARG     A B     R(A), R(A+1), ..., R(A+B-1) = vararg
 		----------------------------------------------------------------------]]
-		
+
 		luaP.opnames = {}  -- opcode names
 		luaP.OpCode = {}   -- lookup name -> number
 		luaP.ROpCode = {}  -- lookup number -> name
-		
+
 		------------------------------------------------------------------------
 		-- ORDER OP
 		------------------------------------------------------------------------
@@ -2335,7 +2339,7 @@ do -- nil.Yueliang
 			i = i + 1
 		end
 		luaP.NUM_OPCODES = i
-		
+
 		--[[
 		===========================================================================
 			Notes:
@@ -2352,7 +2356,7 @@ do -- nil.Yueliang
 			(*) All 'skips' (pc++) assume that next instruction is a jump
 		===========================================================================
 		--]]
-		
+
 		--[[--------------------------------------------------------------------
 			masks for instruction properties. The format is:
 			bits 0-1: op mode
@@ -2367,40 +2371,40 @@ do -- nil.Yueliang
 			OpArgR - argument is a register or a jump offset
 			OpArgK - argument is a constant or register/constant
 		----------------------------------------------------------------------]]
-		
+
 		-- was enum OpArgMask
 		luaP.OpArgMask = { OpArgN = 0, OpArgU = 1, OpArgR = 2, OpArgK = 3 }
-		
+
 		------------------------------------------------------------------------
 		-- e.g. to compare with symbols, luaP:getOpMode(...) == luaP.OpCode.iABC
 		-- * accepts opcode parameter as strings, e.g. "OP_MOVE"
 		------------------------------------------------------------------------
-		
+
 		function luaP:getOpMode(m)
 			return self.opmodes[self.OpCode[m]] % 4
 		end
-		
+
 		function luaP:getBMode(m)
 			return math.floor(self.opmodes[self.OpCode[m]] / 16) % 4
 		end
-		
+
 		function luaP:getCMode(m)
 			return math.floor(self.opmodes[self.OpCode[m]] / 4) % 4
 		end
-		
+
 		function luaP:testAMode(m)
 			return math.floor(self.opmodes[self.OpCode[m]] / 64) % 2
 		end
-		
+
 		function luaP:testTMode(m)
 			return math.floor(self.opmodes[self.OpCode[m]] / 128)
 		end
-		
+
 		-- luaP_opnames[] is set above, as the luaP.opnames table
-		
+
 		-- number of list items to accumulate before a SETLIST instruction
 		luaP.LFIELDS_PER_FLUSH = 50
-		
+
 		------------------------------------------------------------------------
 		-- build instruction properties array
 		-- * deliberately coded to look like the C equivalent
@@ -2410,7 +2414,7 @@ do -- nil.Yueliang
 			return t * 128 + a * 64 +
 				luaP.OpArgMask[b] * 16 + luaP.OpArgMask[c] * 4 + luaP.OpMode[m]
 		end
-		
+
 		-- ORDER OP
 		luaP.opmodes = {
 			-- T A B C mode opcode
@@ -2455,33 +2459,33 @@ do -- nil.Yueliang
 		-- an awkward way to set a zero-indexed table...
 		luaP.opmodes[0] =
 			opmode(0, 1, "OpArgR", "OpArgN", "iABC")      -- OP_MOVE
-		
-		
-		
+
+
+
 		--dofile("ldump.lua")
-		
+
 		--requires luaP
-		
+
 		-- mark for precompiled code ('<esc>Lua') (from lua.h)
 		luaU.LUA_SIGNATURE = "\27Lua"
-		
+
 		-- constants used by dumper (from lua.h)
 		luaU.LUA_TNUMBER  = 3
 		luaU.LUA_TSTRING  = 4
 		luaU.LUA_TNIL     = 0
 		luaU.LUA_TBOOLEAN = 1
 		luaU.LUA_TNONE    = -1
-		
+
 		-- constants for header of binary files (from lundump.h)
 		luaU.LUAC_VERSION    = 0x51     -- this is Lua 5.1
 		luaU.LUAC_FORMAT     = 0        -- this is the official format
 		luaU.LUAC_HEADERSIZE = 12       -- size of header of binary files
-		
+
 		--[[--------------------------------------------------------------------
 		-- Additional functions to handle chunk writing
 		-- * to use make_setS and make_setF, see test_ldump.lua elsewhere
 		----------------------------------------------------------------------]]
-		
+
 		------------------------------------------------------------------------
 		-- create a chunk writer that writes to a string
 		-- * returns the writer function and a table containing the string
@@ -2492,14 +2496,14 @@ do -- nil.Yueliang
 			buff.data = ""
 			local writer =
 				function(s, buff)  -- chunk writer
-				if not s then return 0 end
-				buff.data = buff.data..s
-				-- print (#buff.data, #s, string.byte(s,1,1), s)
-				return 0
-			end
+					if not s then return 0 end
+					buff.data = buff.data..s
+					-- print (#buff.data, #s, string.byte(s,1,1), s)
+					return 0
+				end
 			return writer, buff
 		end
-		
+
 		------------------------------------------------------------------------
 		-- create a chunk writer that writes to a file
 		-- * returns the writer function and a table containing the file handle
@@ -2511,17 +2515,17 @@ do -- nil.Yueliang
 			if not buff.h then return nil end
 			local writer =
 				function(s, buff)  -- chunk writer
-				if not buff.h then return 0 end
-				if not s then
-					if buff.h:close() then return 0 end
-				else
-					if buff.h:write(s) then return 0 end
+					if not buff.h then return 0 end
+					if not s then
+						if buff.h:close() then return 0 end
+					else
+						if buff.h:write(s) then return 0 end
+					end
+					return 1
 				end
-				return 1
-			end
 			return writer, buff
 		end
-		
+
 		------------------------------------------------------------------------
 		-- works like the lobject.h version except that TObject used in these
 		-- scripts only has a 'value' field, no 'tt' field (native types used)
@@ -2536,7 +2540,7 @@ do -- nil.Yueliang
 				return self.LUA_TNONE  -- the rest should not appear
 			end
 		end
-		
+
 		-----------------------------------------------------------------------
 		-- converts a IEEE754 double number to an 8-byte little-endian string
 		-- * luaU:from_double() and luaU:from_int() are adapted from ChunkBake
@@ -2567,7 +2571,7 @@ do -- nil.Yueliang
 			x, byte = grab_byte(sign * 128 + x); v = v..byte -- 63:56
 			return v
 		end
-		
+
 		-----------------------------------------------------------------------
 		-- converts a number to a little-endian 32-bit integer string
 		-- * input value assumed to not overflow, can be signed/unsigned
@@ -2582,13 +2586,13 @@ do -- nil.Yueliang
 			end
 			return v
 		end
-		
+
 		--[[--------------------------------------------------------------------
 		-- Functions to make a binary chunk
 		-- * many functions have the size parameter removed, since output is
 		--   in the form of a string and some sizes are implicit or hard-coded
 		----------------------------------------------------------------------]]
-		
+
 		--[[--------------------------------------------------------------------
 		-- struct DumpState:
 		--   L  -- lua_State (not used in this script)
@@ -2597,7 +2601,7 @@ do -- nil.Yueliang
 		--   strip  -- if true, don't write any debug information
 		--   status  -- if non-zero, an error has occured
 		----------------------------------------------------------------------]]
-		
+
 		------------------------------------------------------------------------
 		-- dumps a block of bytes
 		-- * lua_unlock(D.L), lua_lock(D.L) unused
@@ -2609,21 +2613,21 @@ do -- nil.Yueliang
 				-- lua_lock(D->L);
 			end
 		end
-		
+
 		------------------------------------------------------------------------
 		-- dumps a char
 		------------------------------------------------------------------------
 		function luaU:DumpChar(y, D)
 			self:DumpBlock(string.char(y), D)
 		end
-		
+
 		------------------------------------------------------------------------
 		-- dumps a 32-bit signed or unsigned integer (for int) (hard-coded)
 		------------------------------------------------------------------------
 		function luaU:DumpInt(x, D)
 			self:DumpBlock(self:from_int(x), D)
 		end
-		
+
 		------------------------------------------------------------------------
 		-- dumps a 32-bit signed or unsigned integer (for int) (hard-coded)
 		------------------------------------------------------------------------
@@ -2633,14 +2637,14 @@ do -- nil.Yueliang
 				self:DumpBlock(self:from_int(0), D)
 			end
 		end
-		
+
 		------------------------------------------------------------------------
 		-- dumps a lua_Number (hard-coded as a double)
 		------------------------------------------------------------------------
 		function luaU:DumpNumber(x, D)
 			self:DumpBlock(self:from_double(x), D)
 		end
-		
+
 		------------------------------------------------------------------------
 		-- dumps a Lua string (size type is hard-coded)
 		------------------------------------------------------------------------
@@ -2653,7 +2657,7 @@ do -- nil.Yueliang
 				self:DumpBlock(s, D)
 			end
 		end
-		
+
 		------------------------------------------------------------------------
 		-- dumps instruction block from function prototype
 		------------------------------------------------------------------------
@@ -2665,7 +2669,7 @@ do -- nil.Yueliang
 				self:DumpBlock(luaP:Instruction(f.code[i]), D)
 			end
 		end
-		
+
 		------------------------------------------------------------------------
 		-- dump constant pool from function prototype
 		-- * bvalue(o), nvalue(o) and rawtsvalue(o) macros removed
@@ -2694,7 +2698,7 @@ do -- nil.Yueliang
 				self:DumpFunction(f.p[i], f.source, D)
 			end
 		end
-		
+
 		------------------------------------------------------------------------
 		-- dump debug information
 		------------------------------------------------------------------------
@@ -2719,7 +2723,7 @@ do -- nil.Yueliang
 				self:DumpString(f.upvalues[i], D)
 			end
 		end
-		
+
 		------------------------------------------------------------------------
 		-- dump child function prototypes from function prototype
 		------------------------------------------------------------------------
@@ -2737,7 +2741,7 @@ do -- nil.Yueliang
 			self:DumpConstants(f, D)
 			self:DumpDebug(f, D)
 		end
-		
+
 		------------------------------------------------------------------------
 		-- dump Lua header section (some sizes hard-coded)
 		------------------------------------------------------------------------
@@ -2746,7 +2750,7 @@ do -- nil.Yueliang
 			assert(#h == self.LUAC_HEADERSIZE) -- fixed buffer now an assert
 			self:DumpBlock(h, D)
 		end
-		
+
 		------------------------------------------------------------------------
 		-- make header (from lundump.c)
 		-- returns the header string
@@ -2764,7 +2768,7 @@ do -- nil.Yueliang
 					8,                    -- sizeof(lua_Number)
 					0)                    -- is lua_Number integral?
 		end
-		
+
 		------------------------------------------------------------------------
 		-- dump Lua function as precompiled chunk
 		-- (lua_State* L, const Proto* f, lua_Writer w, void* data, int strip)
@@ -2784,22 +2788,22 @@ do -- nil.Yueliang
 			D.write(nil, D.data)
 			return D.status
 		end
-		
-		
-		
-		
+
+
+
+
 		--dofile("lcode.lua")
-		
+
 		------------------------------------------------------------------------
 		-- constants used by code generator
 		------------------------------------------------------------------------
 		-- maximum stack for a Lua function
 		luaK.MAXSTACK = 250  -- (from llimits.h)
-		
+
 		--[[--------------------------------------------------------------------
 		-- other functions
 		----------------------------------------------------------------------]]
-		
+
 		------------------------------------------------------------------------
 		-- emulation of TValue macros (these are from lobject.h)
 		-- * TValue is a table since lcode passes references around
@@ -2816,7 +2820,7 @@ do -- nil.Yueliang
 		luaK.setnvalue = luaK.setsvalue
 		luaK.sethvalue = luaK.setsvalue
 		luaK.setbvalue = luaK.setsvalue
-		
+
 		------------------------------------------------------------------------
 		-- The luai_num* macros define the primitive operations over numbers.
 		-- * this is not the entire set of primitive operations from luaconf.h
@@ -2832,17 +2836,17 @@ do -- nil.Yueliang
 		function luaK:numunm(a) return -a end
 		function luaK:numisnan(a) return not a == a end
 		-- a NaN cannot equal another NaN
-		
+
 		--[[--------------------------------------------------------------------
 		-- code generator functions
 		----------------------------------------------------------------------]]
-		
+
 		------------------------------------------------------------------------
 		-- Marks the end of a patch list. It is an invalid value both as an absolute
 		-- address, and as a list link (would link an element to itself).
 		------------------------------------------------------------------------
 		luaK.NO_JUMP = -1
-		
+
 		------------------------------------------------------------------------
 		-- grep "ORDER OPR" if you change these enums
 		------------------------------------------------------------------------
@@ -2854,20 +2858,20 @@ do -- nil.Yueliang
 			OPR_AND = 13, OPR_OR = 14,
 			OPR_NOBINOPR = 15,
 		}
-		
+
 		-- * UnOpr is used by luaK:prefix's op argument, but not directly used
 		--   because the function receives the symbols as strings, e.g. "OPR_NOT"
 		luaK.UnOpr = {
 			OPR_MINUS = 0, OPR_NOT = 1, OPR_LEN = 2, OPR_NOUNOPR = 3
 		}
-		
+
 		------------------------------------------------------------------------
 		-- returns the instruction object for given e (expdesc), was a macro
 		------------------------------------------------------------------------
 		function luaK:getcode(fs, e)
 			return fs.f.code[e.info]
 		end
-		
+
 		------------------------------------------------------------------------
 		-- codes an instruction with a signed Bx (sBx) field, was a macro
 		-- * used in luaK:jump(), (lparser) luaY:forbody()
@@ -2875,14 +2879,14 @@ do -- nil.Yueliang
 		function luaK:codeAsBx(fs, o, A, sBx)
 			return self:codeABx(fs, o, A, sBx + luaP.MAXARG_sBx)
 		end
-		
+
 		------------------------------------------------------------------------
 		-- set the expdesc e instruction for multiple returns, was a macro
 		------------------------------------------------------------------------
 		function luaK:setmultret(fs, e)
 			self:setreturns(fs, e, luaY.LUA_MULTRET)
 		end
-		
+
 		------------------------------------------------------------------------
 		-- there is a jump if patch lists are not identical, was a macro
 		-- * used in luaK:exp2reg(), luaK:exp2anyreg(), luaK:exp2val()
@@ -2890,7 +2894,7 @@ do -- nil.Yueliang
 		function luaK:hasjumps(e)
 			return e.t ~= e.f
 		end
-		
+
 		------------------------------------------------------------------------
 		-- true if the expression is a constant number (for constant folding)
 		-- * used in constfolding(), infix()
@@ -2898,7 +2902,7 @@ do -- nil.Yueliang
 		function luaK:isnumeral(e)
 			return e.k == "VKNUM" and e.t == self.NO_JUMP and e.f == self.NO_JUMP
 		end
-		
+
 		------------------------------------------------------------------------
 		-- codes loading of nil, optimization done if consecutive locations
 		-- * used in luaK:discharge2reg(), (lparser) luaY:adjust_assign()
@@ -2925,7 +2929,7 @@ do -- nil.Yueliang
 			end
 			self:codeABC(fs, "OP_LOADNIL", from, from + n - 1, 0)  -- else no optimization
 		end
-		
+
 		------------------------------------------------------------------------
 		--
 		-- * used in multiple locations
@@ -2937,7 +2941,7 @@ do -- nil.Yueliang
 			j = self:concat(fs, j, jpc)  -- keep them on hold
 			return j
 		end
-		
+
 		------------------------------------------------------------------------
 		-- codes a RETURN instruction
 		-- * used in luaY:close_func(), luaY:retstat()
@@ -2945,7 +2949,7 @@ do -- nil.Yueliang
 		function luaK:ret(fs, first, nret)
 			self:codeABC(fs, "OP_RETURN", first, nret + 1, 0)
 		end
-		
+
 		------------------------------------------------------------------------
 		--
 		-- * used in luaK:jumponcond(), luaK:codecomp()
@@ -2954,7 +2958,7 @@ do -- nil.Yueliang
 			self:codeABC(fs, op, A, B, C)
 			return self:jump(fs)
 		end
-		
+
 		------------------------------------------------------------------------
 		--
 		-- * used in luaK:patchlistaux(), luaK:concat()
@@ -2968,7 +2972,7 @@ do -- nil.Yueliang
 			end
 			luaP:SETARG_sBx(jmp, offset)
 		end
-		
+
 		------------------------------------------------------------------------
 		-- returns current 'pc' and marks it as a jump target (to avoid wrong
 		-- optimizations with consecutive instructions not in the same basic block).
@@ -2979,7 +2983,7 @@ do -- nil.Yueliang
 			fs.lasttarget = fs.pc
 			return fs.pc
 		end
-		
+
 		------------------------------------------------------------------------
 		--
 		-- * used in luaK:need_value(), luaK:removevalues(), luaK:patchlistaux(),
@@ -2993,7 +2997,7 @@ do -- nil.Yueliang
 				return (pc + 1) + offset  -- turn offset into absolute position
 			end
 		end
-		
+
 		------------------------------------------------------------------------
 		--
 		-- * used in luaK:need_value(), luaK:patchtestreg(), luaK:invertjump()
@@ -3007,7 +3011,7 @@ do -- nil.Yueliang
 				return pi
 			end
 		end
-		
+
 		------------------------------------------------------------------------
 		-- check whether list has any jump that do not produce a value
 		-- (or produce an inverted value)
@@ -3022,7 +3026,7 @@ do -- nil.Yueliang
 			end
 			return false  -- not found
 		end
-		
+
 		------------------------------------------------------------------------
 		--
 		-- * used in luaK:removevalues(), luaK:patchlistaux()
@@ -3045,7 +3049,7 @@ do -- nil.Yueliang
 			end
 			return true
 		end
-		
+
 		------------------------------------------------------------------------
 		--
 		-- * used only in luaK:codenot()
@@ -3056,7 +3060,7 @@ do -- nil.Yueliang
 				list = self:getjump(fs, list)
 			end
 		end
-		
+
 		------------------------------------------------------------------------
 		--
 		-- * used in luaK:dischargejpc(), luaK:patchlist(), luaK:exp2reg()
@@ -3072,7 +3076,7 @@ do -- nil.Yueliang
 				list = _next
 			end
 		end
-		
+
 		------------------------------------------------------------------------
 		--
 		-- * used only in luaK:code()
@@ -3081,7 +3085,7 @@ do -- nil.Yueliang
 			self:patchlistaux(fs, fs.jpc, fs.pc, luaP.NO_REG, fs.pc)
 			fs.jpc = self.NO_JUMP
 		end
-		
+
 		------------------------------------------------------------------------
 		--
 		-- * used in (lparser) luaY:whilestat(), luaY:repeatstat(), luaY:forbody()
@@ -3094,7 +3098,7 @@ do -- nil.Yueliang
 				self:patchlistaux(fs, list, target, luaP.NO_REG, target)
 			end
 		end
-		
+
 		------------------------------------------------------------------------
 		--
 		-- * used in multiple locations
@@ -3103,7 +3107,7 @@ do -- nil.Yueliang
 			self:getlabel(fs)
 			fs.jpc = self:concat(fs, fs.jpc, list)
 		end
-		
+
 		------------------------------------------------------------------------
 		-- * l1 was a pointer, now l1 is returned and callee assigns the value
 		-- * used in multiple locations
@@ -3123,7 +3127,7 @@ do -- nil.Yueliang
 			end
 			return l1
 		end
-		
+
 		------------------------------------------------------------------------
 		--
 		-- * used in luaK:reserveregs(), (lparser) luaY:forlist()
@@ -3137,7 +3141,7 @@ do -- nil.Yueliang
 				fs.f.maxstacksize = newstack
 			end
 		end
-		
+
 		------------------------------------------------------------------------
 		--
 		-- * used in multiple locations
@@ -3146,7 +3150,7 @@ do -- nil.Yueliang
 			self:checkstack(fs, n)
 			fs.freereg = fs.freereg + n
 		end
-		
+
 		------------------------------------------------------------------------
 		--
 		-- * used in luaK:freeexp(), luaK:dischargevars()
@@ -3157,7 +3161,7 @@ do -- nil.Yueliang
 				lua_assert(reg == fs.freereg)
 			end
 		end
-		
+
 		------------------------------------------------------------------------
 		--
 		-- * used in multiple locations
@@ -3167,7 +3171,7 @@ do -- nil.Yueliang
 				self:freereg(fs, e.info)
 			end
 		end
-		
+
 		------------------------------------------------------------------------
 		-- * TODO NOTE implementation is not 100% correct, since the assert fails
 		-- * luaH_set, setobj deleted; direct table access used instead
@@ -3198,9 +3202,9 @@ do -- nil.Yueliang
 				fs.nk = fs.nk + 1
 				return nk
 			end
-		
+
 		end
-		
+
 		------------------------------------------------------------------------
 		-- creates and sets a string object
 		-- * used in (lparser) luaY:codestring(), luaY:singlevar()
@@ -3210,7 +3214,7 @@ do -- nil.Yueliang
 			self:setsvalue(o, s)
 			return self:addk(fs, o, o)
 		end
-		
+
 		------------------------------------------------------------------------
 		-- creates and sets a number object
 		-- * used in luaK:prefix() for negative (or negation of) numbers
@@ -3221,7 +3225,7 @@ do -- nil.Yueliang
 			self:setnvalue(o, r)
 			return self:addk(fs, o, o)
 		end
-		
+
 		------------------------------------------------------------------------
 		-- creates and sets a boolean object
 		-- * used only in luaK:exp2RK()
@@ -3231,7 +3235,7 @@ do -- nil.Yueliang
 			self:setbvalue(o, b)
 			return self:addk(fs, o, o)
 		end
-		
+
 		------------------------------------------------------------------------
 		-- creates and sets a nil object
 		-- * used only in luaK:exp2RK()
@@ -3243,7 +3247,7 @@ do -- nil.Yueliang
 			self:sethvalue(k, fs.h)
 			return self:addk(fs, k, v)
 		end
-		
+
 		------------------------------------------------------------------------
 		--
 		-- * used in luaK:setmultret(), (lparser) luaY:adjust_assign()
@@ -3257,7 +3261,7 @@ do -- nil.Yueliang
 				luaK:reserveregs(fs, 1)
 			end
 		end
-		
+
 		------------------------------------------------------------------------
 		--
 		-- * used in luaK:dischargevars(), (lparser) luaY:assignment()
@@ -3271,7 +3275,7 @@ do -- nil.Yueliang
 				e.k = "VRELOCABLE"  -- can relocate its simple result
 			end
 		end
-		
+
 		------------------------------------------------------------------------
 		--
 		-- * used in multiple locations
@@ -3297,7 +3301,7 @@ do -- nil.Yueliang
 				-- there is one value available (somewhere)
 			end
 		end
-		
+
 		------------------------------------------------------------------------
 		--
 		-- * used only in luaK:exp2reg()
@@ -3306,7 +3310,7 @@ do -- nil.Yueliang
 			self:getlabel(fs)  -- those instructions may be jump targets
 			return self:codeABC(fs, "OP_LOADBOOL", A, b, jump)
 		end
-		
+
 		------------------------------------------------------------------------
 		--
 		-- * used in luaK:discharge2anyreg(), luaK:exp2reg()
@@ -3336,7 +3340,7 @@ do -- nil.Yueliang
 			e.info = reg
 			e.k = "VNONRELOC"
 		end
-		
+
 		------------------------------------------------------------------------
 		--
 		-- * used in luaK:jumponcond(), luaK:codenot()
@@ -3347,7 +3351,7 @@ do -- nil.Yueliang
 				self:discharge2reg(fs, e, fs.freereg - 1)
 			end
 		end
-		
+
 		------------------------------------------------------------------------
 		--
 		-- * used in luaK:exp2nextreg(), luaK:exp2anyreg(), luaK:storevar()
@@ -3375,7 +3379,7 @@ do -- nil.Yueliang
 			e.info = reg
 			e.k = "VNONRELOC"
 		end
-		
+
 		------------------------------------------------------------------------
 		--
 		-- * used in multiple locations
@@ -3386,7 +3390,7 @@ do -- nil.Yueliang
 			self:reserveregs(fs, 1)
 			self:exp2reg(fs, e, fs.freereg - 1)
 		end
-		
+
 		------------------------------------------------------------------------
 		--
 		-- * used in multiple locations
@@ -3405,7 +3409,7 @@ do -- nil.Yueliang
 			self:exp2nextreg(fs, e)  -- default
 			return e.info
 		end
-		
+
 		------------------------------------------------------------------------
 		--
 		-- * used in luaK:exp2RK(), luaK:prefix(), luaK:posfix()
@@ -3418,7 +3422,7 @@ do -- nil.Yueliang
 				self:dischargevars(fs, e)
 			end
 		end
-		
+
 		------------------------------------------------------------------------
 		--
 		-- * used in multiple locations
@@ -3448,7 +3452,7 @@ do -- nil.Yueliang
 			-- not a constant in the right range: put it in a register
 			return self:exp2anyreg(fs, e)
 		end
-		
+
 		------------------------------------------------------------------------
 		--
 		-- * used in (lparser) luaY:assignment(), luaY:localfunc(), luaY:funcstat()
@@ -3473,7 +3477,7 @@ do -- nil.Yueliang
 			end
 			self:freeexp(fs, ex)
 		end
-		
+
 		------------------------------------------------------------------------
 		--
 		-- * used only in (lparser) luaY:primaryexp()
@@ -3488,7 +3492,7 @@ do -- nil.Yueliang
 			e.info = func
 			e.k = "VNONRELOC"
 		end
-		
+
 		------------------------------------------------------------------------
 		--
 		-- * used in luaK:goiftrue(), luaK:codenot()
@@ -3500,7 +3504,7 @@ do -- nil.Yueliang
 				luaP:GET_OPCODE(pc) ~= "OP_TEST")
 			luaP:SETARG_A(pc, (luaP:GETARG_A(pc) == 0) and 1 or 0)
 		end
-		
+
 		------------------------------------------------------------------------
 		--
 		-- * used in luaK:goiftrue(), luaK:goiffalse()
@@ -3518,7 +3522,7 @@ do -- nil.Yueliang
 			self:freeexp(fs, e)
 			return self:condjump(fs, "OP_TESTSET", luaP.NO_REG, e.info, cond and 1 or 0)
 		end
-		
+
 		------------------------------------------------------------------------
 		--
 		-- * used in luaK:infix(), (lparser) luaY:cond()
@@ -3541,7 +3545,7 @@ do -- nil.Yueliang
 			self:patchtohere(fs, e.t)
 			e.t = self.NO_JUMP
 		end
-		
+
 		------------------------------------------------------------------------
 		--
 		-- * used in luaK:infix()
@@ -3563,7 +3567,7 @@ do -- nil.Yueliang
 			self:patchtohere(fs, e.f)
 			e.f = self.NO_JUMP
 		end
-		
+
 		------------------------------------------------------------------------
 		--
 		-- * used only in luaK:prefix()
@@ -3590,7 +3594,7 @@ do -- nil.Yueliang
 			self:removevalues(fs, e.f)
 			self:removevalues(fs, e.t)
 		end
-		
+
 		------------------------------------------------------------------------
 		--
 		-- * used in (lparser) luaY:field(), luaY:primaryexp()
@@ -3599,7 +3603,7 @@ do -- nil.Yueliang
 			t.aux = self:exp2RK(fs, k)
 			t.k = "VINDEXED"
 		end
-		
+
 		------------------------------------------------------------------------
 		--
 		-- * used only in luaK:codearith()
@@ -3635,7 +3639,7 @@ do -- nil.Yueliang
 			e1.nval = r
 			return true
 		end
-		
+
 		------------------------------------------------------------------------
 		--
 		-- * used in luaK:prefix(), luaK:posfix()
@@ -3657,7 +3661,7 @@ do -- nil.Yueliang
 				e1.k = "VRELOCABLE"
 			end
 		end
-		
+
 		------------------------------------------------------------------------
 		--
 		-- * used only in luaK:posfix()
@@ -3675,7 +3679,7 @@ do -- nil.Yueliang
 			e1.info = self:condjump(fs, op, cond, o1, o2)
 			e1.k = "VJMP"
 		end
-		
+
 		------------------------------------------------------------------------
 		--
 		-- * used only in (lparser) luaY:subexpr()
@@ -3699,7 +3703,7 @@ do -- nil.Yueliang
 				lua_assert(0)
 			end
 		end
-		
+
 		------------------------------------------------------------------------
 		--
 		-- * used only in (lparser) luaY:subexpr()
@@ -3719,7 +3723,7 @@ do -- nil.Yueliang
 				self:exp2RK(fs, v)
 			end
 		end
-		
+
 		------------------------------------------------------------------------
 		--
 		-- * used only in (lparser) luaY:subexpr()
@@ -3784,7 +3788,7 @@ do -- nil.Yueliang
 				end--if arith
 			end--if op
 		end
-		
+
 		------------------------------------------------------------------------
 		-- adjusts debug information for last instruction written, in order to
 		-- change the line where item comes into existence
@@ -3793,7 +3797,7 @@ do -- nil.Yueliang
 		function luaK:fixline(fs, line)
 			fs.f.lineinfo[fs.pc - 1] = line
 		end
-		
+
 		------------------------------------------------------------------------
 		-- general function to write an instruction into the instruction buffer,
 		-- sets debug information too
@@ -3815,7 +3819,7 @@ do -- nil.Yueliang
 			fs.pc = fs.pc + 1
 			return pc
 		end
-		
+
 		------------------------------------------------------------------------
 		-- writes an instruction of type ABC
 		-- * calls luaK:code()
@@ -3826,7 +3830,7 @@ do -- nil.Yueliang
 			lua_assert(luaP:getCMode(o) ~= luaP.OpArgMask.OpArgN or c == 0)
 			return self:code(fs, luaP:CREATE_ABC(o, a, b, c), fs.ls.lastline)
 		end
-		
+
 		------------------------------------------------------------------------
 		-- writes an instruction of type ABx
 		-- * calls luaK:code(), called by luaK:codeAsBx()
@@ -3837,7 +3841,7 @@ do -- nil.Yueliang
 			lua_assert(luaP:getCMode(o) == luaP.OpArgMask.OpArgN)
 			return self:code(fs, luaP:CREATE_ABx(o, a, bc), fs.ls.lastline)
 		end
-		
+
 		------------------------------------------------------------------------
 		--
 		-- * used in (lparser) luaY:closelistfield(), luaY:lastlistfield()
@@ -3854,12 +3858,12 @@ do -- nil.Yueliang
 			end
 			fs.freereg = base + 1  -- free registers with list values
 		end
-		
-		
-		
-		
+
+
+
+
 		--dofile("lparser.lua")
-		
+
 		--[[--------------------------------------------------------------------
 		-- Expression descriptor
 		-- * expkind changed to string constants; luaY:assignment was the only
@@ -3880,7 +3884,7 @@ do -- nil.Yueliang
 		-- VCALL       -- info = instruction pc
 		-- VVARARG     -- info = instruction pc
 		} ----------------------------------------------------------------------]]
-		
+
 		--[[--------------------------------------------------------------------
 		-- * expdesc in Lua 5.1.x has a union u and another struct s; this Lua
 		--   implementation ignores all instances of u and s usage
@@ -3891,13 +3895,13 @@ do -- nil.Yueliang
 		--   t  -- patch list of 'exit when true'
 		--   f  -- patch list of 'exit when false'
 		----------------------------------------------------------------------]]
-		
+
 		--[[--------------------------------------------------------------------
 		-- struct upvaldesc:
 		--   k  -- (lu_byte)
 		--   info -- (lu_byte)
 		----------------------------------------------------------------------]]
-		
+
 		--[[--------------------------------------------------------------------
 		-- state needed to generate code for a given function
 		-- struct FuncState:
@@ -3918,33 +3922,33 @@ do -- nil.Yueliang
 		--   upvalues[LUAI_MAXUPVALUES]  -- upvalues (table: upvaldesc)
 		--   actvar[LUAI_MAXVARS]  -- declared-variable stack
 		----------------------------------------------------------------------]]
-		
+
 		------------------------------------------------------------------------
 		-- constants used by parser
 		-- * picks up duplicate values from luaX if required
 		------------------------------------------------------------------------
 		luaY.LUA_QS = luaX.LUA_QS or "'%s'"  -- (from luaconf.h)
-		
+
 		luaY.SHRT_MAX = 32767 -- (from <limits.h>)
 		luaY.LUAI_MAXVARS = 200  -- (luaconf.h)
 		luaY.LUAI_MAXUPVALUES = 60  -- (luaconf.h)
 		luaY.MAX_INT = luaX.MAX_INT or 2147483645  -- (from llimits.h)
 		-- * INT_MAX-2 for 32-bit systems
 		luaY.LUAI_MAXCCALLS = 200  -- (from luaconf.h)
-		
+
 		luaY.VARARG_HASARG = 1  -- (from lobject.h)
 		-- NOTE: HASARG_MASK is value-specific
 		luaY.HASARG_MASK = 2 -- this was added for a bitop in parlist()
 		luaY.VARARG_ISVARARG = 2
 		-- NOTE: there is some value-specific code that involves VARARG_NEEDSARG
 		luaY.VARARG_NEEDSARG = 4
-		
+
 		luaY.LUA_MULTRET = -1  -- (lua.h)
-		
+
 		--[[--------------------------------------------------------------------
 		-- other functions
 		----------------------------------------------------------------------]]
-		
+
 		------------------------------------------------------------------------
 		-- LUA_QL describes how error messages quote program elements.
 		-- CHANGE it if you want a different appearance. (from luaconf.h)
@@ -3952,7 +3956,7 @@ do -- nil.Yueliang
 		function luaY:LUA_QL(x)
 			return "'"..x.."'"
 		end
-		
+
 		------------------------------------------------------------------------
 		-- this is a stripped-down luaM_growvector (from lmem.h) which is a
 		-- macro based on luaM_growaux (in lmem.c); all the following does is
@@ -3968,7 +3972,7 @@ do -- nil.Yueliang
 				error(e)  -- was luaG_runerror
 			end
 		end
-		
+
 		------------------------------------------------------------------------
 		-- initialize a new function prototype structure (from lfunc.c)
 		-- * used only in open_func()
@@ -3997,7 +4001,7 @@ do -- nil.Yueliang
 			f.source = nil
 			return f
 		end
-		
+
 		------------------------------------------------------------------------
 		-- converts an integer to a "floating point byte", represented as
 		-- (eeeeexxx), where the real value is (1xxx) * 2^(eeeee - 1) if
@@ -4015,32 +4019,32 @@ do -- nil.Yueliang
 				return ((e + 1) * 8) + (x - 8)
 			end
 		end
-		
+
 		--[[--------------------------------------------------------------------
 		-- parser functions
 		----------------------------------------------------------------------]]
-		
+
 		------------------------------------------------------------------------
 		-- true of the kind of expression produces multiple return values
 		------------------------------------------------------------------------
 		function luaY:hasmultret(k)
 			return k == "VCALL" or k == "VVARARG"
 		end
-		
+
 		------------------------------------------------------------------------
 		-- convenience function to access active local i, returns entry
 		------------------------------------------------------------------------
 		function luaY:getlocvar(fs, i)
 			return fs.f.locvars[ fs.actvar[i] ]
 		end
-		
+
 		------------------------------------------------------------------------
 		-- check a limit, string m provided as an error message
 		------------------------------------------------------------------------
 		function luaY:checklimit(fs, v, l, m)
 			if v > l then self:errorlimit(fs, l, m) end
 		end
-		
+
 		--[[--------------------------------------------------------------------
 		-- nodes for block list (list of active blocks)
 		-- struct BlockCnt:
@@ -4050,12 +4054,12 @@ do -- nil.Yueliang
 		--   upval  -- true if some variable in the block is an upvalue (boolean)
 		--   isbreakable  -- true if 'block' is a loop (boolean)
 		----------------------------------------------------------------------]]
-		
+
 		------------------------------------------------------------------------
 		-- prototypes for recursive non-terminal functions
 		------------------------------------------------------------------------
 		-- prototypes deleted; not required in Lua
-		
+
 		------------------------------------------------------------------------
 		-- reanchor if last token is has a constant string, see close_func()
 		-- * used only in close_func()
@@ -4067,7 +4071,7 @@ do -- nil.Yueliang
 				-- luaX_newstring(ls, getstr(ts), ts->tsv.len); /* C */
 			end
 		end
-		
+
 		------------------------------------------------------------------------
 		-- throws a syntax error if token expected is not there
 		------------------------------------------------------------------------
@@ -4075,7 +4079,7 @@ do -- nil.Yueliang
 			luaX:syntaxerror(ls,
 				string.format(self.LUA_QS.." expected", luaX:token2str(ls, token)))
 		end
-		
+
 		------------------------------------------------------------------------
 		-- prepares error message for display, for limits exceeded
 		-- * used only in checklimit()
@@ -4087,7 +4091,7 @@ do -- nil.Yueliang
 					fs.f.linedefined, limit, what)
 			luaX:lexerror(fs.ls, msg, 0)
 		end
-		
+
 		------------------------------------------------------------------------
 		-- tests for a token, returns outcome
 		-- * return value changed to boolean
@@ -4100,7 +4104,7 @@ do -- nil.Yueliang
 				return false
 			end
 		end
-		
+
 		------------------------------------------------------------------------
 		-- check for existence of a token, throws error if not found
 		------------------------------------------------------------------------
@@ -4109,7 +4113,7 @@ do -- nil.Yueliang
 				self:error_expected(ls, c)
 			end
 		end
-		
+
 		------------------------------------------------------------------------
 		-- verify existence of a token, then skip it
 		------------------------------------------------------------------------
@@ -4117,14 +4121,14 @@ do -- nil.Yueliang
 			self:check(ls, c)
 			luaX:next(ls)
 		end
-		
+
 		------------------------------------------------------------------------
 		-- throws error if condition not matched
 		------------------------------------------------------------------------
 		function luaY:check_condition(ls, c, msg)
 			if not c then luaX:syntaxerror(ls, msg) end
 		end
-		
+
 		------------------------------------------------------------------------
 		-- verifies token conditions are met or else throw error
 		------------------------------------------------------------------------
@@ -4139,7 +4143,7 @@ do -- nil.Yueliang
 				end
 			end
 		end
-		
+
 		------------------------------------------------------------------------
 		-- expect that token is a name, return the name
 		------------------------------------------------------------------------
@@ -4149,7 +4153,7 @@ do -- nil.Yueliang
 			luaX:next(ls)
 			return ts
 		end
-		
+
 		------------------------------------------------------------------------
 		-- initialize a struct expdesc, expression description data structure
 		------------------------------------------------------------------------
@@ -4158,21 +4162,21 @@ do -- nil.Yueliang
 			e.k = k
 			e.info = i
 		end
-		
+
 		------------------------------------------------------------------------
 		-- adds given string s in string pool, sets e as VK
 		------------------------------------------------------------------------
 		function luaY:codestring(ls, e, s)
 			self:init_exp(e, "VK", luaK:stringK(ls.fs, s))
 		end
-		
+
 		------------------------------------------------------------------------
 		-- consume a name token, adds it to string pool, sets e as VK
 		------------------------------------------------------------------------
 		function luaY:checkname(ls, e)
 			self:codestring(ls, e, self:str_checkname(ls))
 		end
-		
+
 		------------------------------------------------------------------------
 		-- creates struct entry for a local variable
 		-- * used only in new_localvar()
@@ -4190,7 +4194,7 @@ do -- nil.Yueliang
 			fs.nlocvars = fs.nlocvars + 1
 			return nlocvars
 		end
-		
+
 		------------------------------------------------------------------------
 		-- creates a new local variable given a name and an offset from nactvar
 		-- * used in fornum(), forlist(), parlist(), body()
@@ -4198,7 +4202,7 @@ do -- nil.Yueliang
 		function luaY:new_localvarliteral(ls, v, n)
 			self:new_localvar(ls, v, n)
 		end
-		
+
 		------------------------------------------------------------------------
 		-- register a local variable, set in active variable list
 		------------------------------------------------------------------------
@@ -4207,7 +4211,7 @@ do -- nil.Yueliang
 			self:checklimit(fs, fs.nactvar + n + 1, self.LUAI_MAXVARS, "local variables")
 			fs.actvar[fs.nactvar + n] = self:registerlocalvar(ls, name)
 		end
-		
+
 		------------------------------------------------------------------------
 		-- adds nvars number of new local variables, set debug information
 		------------------------------------------------------------------------
@@ -4218,7 +4222,7 @@ do -- nil.Yueliang
 				self:getlocvar(fs, fs.nactvar - i).startpc = fs.pc
 			end
 		end
-		
+
 		------------------------------------------------------------------------
 		-- removes a number of locals, set debug information
 		------------------------------------------------------------------------
@@ -4229,7 +4233,7 @@ do -- nil.Yueliang
 				self:getlocvar(fs, fs.nactvar).endpc = fs.pc
 			end
 		end
-		
+
 		------------------------------------------------------------------------
 		-- returns an existing upvalue index based on the given name, or
 		-- creates a new upvalue struct entry and returns the new index
@@ -4257,7 +4261,7 @@ do -- nil.Yueliang
 			f.nups = f.nups + 1
 			return nups
 		end
-		
+
 		------------------------------------------------------------------------
 		-- search the local variable namespace of the given fs for a match
 		-- * used only in singlevaraux()
@@ -4270,7 +4274,7 @@ do -- nil.Yueliang
 			end
 			return -1  -- not found
 		end
-		
+
 		------------------------------------------------------------------------
 		-- * mark upvalue flags in function states up to a given level
 		-- * used only in singlevaraux()
@@ -4280,7 +4284,7 @@ do -- nil.Yueliang
 			while bl and bl.nactvar > level do bl = bl.previous end
 			if bl then bl.upval = true end
 		end
-		
+
 		------------------------------------------------------------------------
 		-- handle locals, globals and upvalues and related processing
 		-- * search mechanism is recursive, calls itself to search parents
@@ -4308,7 +4312,7 @@ do -- nil.Yueliang
 				end--if v
 			end--if fs
 		end
-		
+
 		------------------------------------------------------------------------
 		-- consume a name token, creates a variable (global|local|upvalue)
 		-- * used in prefixexp(), funcname()
@@ -4320,7 +4324,7 @@ do -- nil.Yueliang
 				var.info = luaK:stringK(fs, varname)  -- info points to global name
 			end
 		end
-		
+
 		------------------------------------------------------------------------
 		-- adjust RHS to match LHS in an assignment
 		-- * used in assignment(), forlist(), localstat()
@@ -4342,7 +4346,7 @@ do -- nil.Yueliang
 				end
 			end
 		end
-		
+
 		------------------------------------------------------------------------
 		-- tracks and limits parsing depth, assert check at end of parsing
 		------------------------------------------------------------------------
@@ -4352,14 +4356,14 @@ do -- nil.Yueliang
 				luaX:lexerror(ls, "chunk has too many syntax levels", 0)
 			end
 		end
-		
+
 		------------------------------------------------------------------------
 		-- tracks parsing depth, a pair with luaY:enterlevel()
 		------------------------------------------------------------------------
 		function luaY:leavelevel(ls)
 			ls.L.nCcalls = ls.L.nCcalls - 1
 		end
-		
+
 		------------------------------------------------------------------------
 		-- enters a code unit, initializes elements
 		------------------------------------------------------------------------
@@ -4372,7 +4376,7 @@ do -- nil.Yueliang
 			fs.bl = bl
 			lua_assert(fs.freereg == fs.nactvar)
 		end
-		
+
 		------------------------------------------------------------------------
 		-- leaves a code unit, close any upvalues
 		------------------------------------------------------------------------
@@ -4389,7 +4393,7 @@ do -- nil.Yueliang
 			fs.freereg = fs.nactvar  -- free registers
 			luaK:patchtohere(fs, bl.breaklist)
 		end
-		
+
 		------------------------------------------------------------------------
 		-- implement the instantiation of a function prototype, append list of
 		-- upvalues after the instantiation instruction
@@ -4410,7 +4414,7 @@ do -- nil.Yueliang
 				luaK:codeABC(fs, o, 0, func.upvalues[i].info, 0)
 			end
 		end
-		
+
 		------------------------------------------------------------------------
 		-- opening of a function
 		------------------------------------------------------------------------
@@ -4438,7 +4442,7 @@ do -- nil.Yueliang
 			-- sethvalue2s(L, L->top, fs->h); incr_top(L); /* C */
 			-- setptvalue2s(L, L->top, f); incr_top(L);
 		end
-		
+
 		------------------------------------------------------------------------
 		-- closing of a function
 		------------------------------------------------------------------------
@@ -4465,7 +4469,7 @@ do -- nil.Yueliang
 			-- last token read was anchored in defunct function; must reanchor it
 			if fs then self:anchor_token(ls) end
 		end
-		
+
 		------------------------------------------------------------------------
 		-- parser initialization function
 		-- * note additional sub-tables needed for LexState, FuncState
@@ -4492,11 +4496,11 @@ do -- nil.Yueliang
 			lua_assert(lexstate.fs == nil)
 			return funcstate.f
 		end
-		
+
 		--[[--------------------------------------------------------------------
 		-- GRAMMAR RULES
 		----------------------------------------------------------------------]]
-		
+
 		------------------------------------------------------------------------
 		-- parse a function name suffix, for function call specifications
 		-- * used in primaryexp(), funcname()
@@ -4510,7 +4514,7 @@ do -- nil.Yueliang
 			self:checkname(ls, key)
 			luaK:indexed(fs, v, key)
 		end
-		
+
 		------------------------------------------------------------------------
 		-- parse a table indexing suffix, for constructors, expressions
 		-- * used in recfield(), primaryexp()
@@ -4522,11 +4526,11 @@ do -- nil.Yueliang
 			luaK:exp2val(ls.fs, v)
 			self:checknext(ls, "]")
 		end
-		
+
 		--[[--------------------------------------------------------------------
 		-- Rules for Constructors
 		----------------------------------------------------------------------]]
-		
+
 		--[[--------------------------------------------------------------------
 		-- struct ConsControl:
 		--   v  -- last list item read (table: struct expdesc)
@@ -4535,7 +4539,7 @@ do -- nil.Yueliang
 		--   na  -- total number of array elements
 		--   tostore  -- number of array elements pending to be stored
 		----------------------------------------------------------------------]]
-		
+
 		------------------------------------------------------------------------
 		-- parse a table record (hash) field
 		-- * used in constructor()
@@ -4558,7 +4562,7 @@ do -- nil.Yueliang
 			luaK:codeABC(fs, "OP_SETTABLE", cc.t.info, rkkey, luaK:exp2RK(fs, val))
 			fs.freereg = reg  -- free registers
 		end
-		
+
 		------------------------------------------------------------------------
 		-- emit a set list instruction if enough elements (LFIELDS_PER_FLUSH)
 		-- * used in constructor()
@@ -4572,7 +4576,7 @@ do -- nil.Yueliang
 				cc.tostore = 0  -- no more items pending
 			end
 		end
-		
+
 		------------------------------------------------------------------------
 		-- emit a set list instruction at the end of parsing list constructor
 		-- * used in constructor()
@@ -4590,7 +4594,7 @@ do -- nil.Yueliang
 				luaK:setlist(fs, cc.t.info, cc.na, cc.tostore)
 			end
 		end
-		
+
 		------------------------------------------------------------------------
 		-- parse a table list (array) field
 		-- * used in constructor()
@@ -4601,7 +4605,7 @@ do -- nil.Yueliang
 			cc.na = cc.na + 1
 			cc.tostore = cc.tostore + 1
 		end
-		
+
 		------------------------------------------------------------------------
 		-- parse a table constructor
 		-- * used in funcargs(), simpleexp()
@@ -4626,7 +4630,7 @@ do -- nil.Yueliang
 				if ls.t.token == "}" then break end
 				self:closelistfield(fs, cc)
 				local c = ls.t.token
-		
+
 				if c == "TK_NAME" then  -- may be listfields or recfields
 					luaX:lookahead(ls)
 					if ls.lookahead.token ~= "=" then  -- expression?
@@ -4645,9 +4649,9 @@ do -- nil.Yueliang
 			luaP:SETARG_B(fs.f.code[pc], self:int2fb(cc.na)) -- set initial array size
 			luaP:SETARG_C(fs.f.code[pc], self:int2fb(cc.nh)) -- set initial table size
 		end
-		
+
 		-- }======================================================================
-		
+
 		------------------------------------------------------------------------
 		-- parse the arguments (parameters) of a function declaration
 		-- * used in body()
@@ -4685,7 +4689,7 @@ do -- nil.Yueliang
 			f.numparams = fs.nactvar - (f.is_vararg % self.HASARG_MASK)
 			luaK:reserveregs(fs, fs.nactvar)  -- reserve register for parameters
 		end
-		
+
 		------------------------------------------------------------------------
 		-- parse function declaration body
 		-- * used in simpleexp(), localfunc(), funcstat()
@@ -4710,7 +4714,7 @@ do -- nil.Yueliang
 			self:close_func(ls)
 			self:pushclosure(ls, new_fs, e)
 		end
-		
+
 		------------------------------------------------------------------------
 		-- parse a list of comma-separated expressions
 		-- * used is multiple locations
@@ -4726,7 +4730,7 @@ do -- nil.Yueliang
 			end
 			return n
 		end
-		
+
 		------------------------------------------------------------------------
 		-- parse the parameters of a function call
 		-- * contrast with parlist(), used in function declarations
@@ -4774,11 +4778,11 @@ do -- nil.Yueliang
 			fs.freereg = base + 1  -- call remove function and arguments and leaves
 			-- (unless changed) one result
 		end
-		
+
 		--[[--------------------------------------------------------------------
 		-- Expression parsing
 		----------------------------------------------------------------------]]
-		
+
 		------------------------------------------------------------------------
 		-- parses an expression in parentheses or a single variable
 		-- * used in primaryexp()
@@ -4799,7 +4803,7 @@ do -- nil.Yueliang
 			end--if c
 			return
 		end
-		
+
 		------------------------------------------------------------------------
 		-- parses a prefixexp (an expression in parentheses or a single variable)
 		-- or a function call specification
@@ -4833,7 +4837,7 @@ do -- nil.Yueliang
 				end--if c
 			end--while
 		end
-		
+
 		------------------------------------------------------------------------
 		-- parses general expression types, constants handled here
 		-- * used in subexpr()
@@ -4876,7 +4880,7 @@ do -- nil.Yueliang
 			end--if c
 			luaX:next(ls)
 		end
-		
+
 		------------------------------------------------------------------------
 		-- Translates unary operators tokens if found, otherwise returns
 		-- OPR_NOUNOPR. getunopr() and getbinopr() are used in subexpr().
@@ -4893,7 +4897,7 @@ do -- nil.Yueliang
 				return "OPR_NOUNOPR"
 			end
 		end
-		
+
 		------------------------------------------------------------------------
 		-- Translates binary operator tokens if found, otherwise returns
 		-- OPR_NOBINOPR. Code generation uses OPR_* style tokens.
@@ -4920,7 +4924,7 @@ do -- nil.Yueliang
 			local opr = self.getbinopr_table[op]
 			if opr then return opr else return "OPR_NOBINOPR" end
 		end
-		
+
 		------------------------------------------------------------------------
 		-- the following priority table consists of pairs of left/right values
 		-- for binary operators (was a static const struct); grep for ORDER OPR
@@ -4937,9 +4941,9 @@ do -- nil.Yueliang
 			{3, 3}, {3, 3}, {3, 3}, {3, 3},  -- order
 			{2, 2}, {1, 1}                   -- logical (and/or)
 		}
-		
+
 		luaY.UNARY_PRIORITY = 8  -- priority for unary operators
-		
+
 		------------------------------------------------------------------------
 		-- Parse subexpressions. Includes handling of unary operators and binary
 		-- operators. A subexpr is given the rhs priority level of the operator
@@ -4947,7 +4951,7 @@ do -- nil.Yueliang
 		-- is found, limit is compared with the lhs priority level of the binop
 		-- in order to determine which executes first.
 		------------------------------------------------------------------------
-		
+
 		------------------------------------------------------------------------
 		-- subexpr -> (simpleexp | unop subexpr) { binop subexpr }
 		-- where 'binop' is any binary operator with a priority higher than 'limit'
@@ -4979,7 +4983,7 @@ do -- nil.Yueliang
 			self:leavelevel(ls)
 			return op  -- return first untreated operator
 		end
-		
+
 		------------------------------------------------------------------------
 		-- Expression parsing starts here. Function subexpr is entered with the
 		-- left operator (which is non-existent) priority of -1, which is lower
@@ -4989,13 +4993,13 @@ do -- nil.Yueliang
 		function luaY:expr(ls, v)
 			self:subexpr(ls, v, 0)
 		end
-		
+
 		-- }====================================================================
-		
+
 		--[[--------------------------------------------------------------------
 		-- Rules for Statements
 		----------------------------------------------------------------------]]
-		
+
 		------------------------------------------------------------------------
 		-- checks next token, used as a look-ahead
 		-- * returns boolean instead of 0|1
@@ -5009,7 +5013,7 @@ do -- nil.Yueliang
 				return false
 			end
 		end
-		
+
 		------------------------------------------------------------------------
 		-- parse a code block or unit
 		-- * used in multiple functions
@@ -5023,7 +5027,7 @@ do -- nil.Yueliang
 			lua_assert(bl.breaklist == luaK.NO_JUMP)
 			self:leaveblock(fs)
 		end
-		
+
 		------------------------------------------------------------------------
 		-- structure to chain all variables in the left-hand side of an
 		-- assignment
@@ -5031,7 +5035,7 @@ do -- nil.Yueliang
 		--   prev  -- (table: struct LHS_assign)
 		--   v  -- variable (global, local, upvalue, or indexed) (table: expdesc)
 		------------------------------------------------------------------------
-		
+
 		------------------------------------------------------------------------
 		-- check whether, in an assignment to a local variable, the local variable
 		-- is needed in a previous assignment (to a table). If so, save original
@@ -5061,7 +5065,7 @@ do -- nil.Yueliang
 				luaK:reserveregs(fs, 1)
 			end
 		end
-		
+
 		------------------------------------------------------------------------
 		-- parse a variable assignment sequence
 		-- * recursively called
@@ -5101,7 +5105,7 @@ do -- nil.Yueliang
 			self:init_exp(e, "VNONRELOC", ls.fs.freereg - 1)  -- default assignment
 			luaK:storevar(ls.fs, lh.v, e)
 		end
-		
+
 		------------------------------------------------------------------------
 		-- parse condition in a repeat statement or an if control structure
 		-- * used in repeatstat(), test_then_block()
@@ -5114,7 +5118,7 @@ do -- nil.Yueliang
 			luaK:goiftrue(ls.fs, v)
 			return v.f
 		end
-		
+
 		------------------------------------------------------------------------
 		-- parse a break statement
 		-- * used in statements()
@@ -5136,7 +5140,7 @@ do -- nil.Yueliang
 			end
 			bl.breaklist = luaK:concat(fs, bl.breaklist, luaK:jump(fs))
 		end
-		
+
 		------------------------------------------------------------------------
 		-- parse a while-do control structure, body processed by block()
 		-- * with dynamic array sizes, MAXEXPWHILE + EXTRAEXP limits imposed by
@@ -5158,7 +5162,7 @@ do -- nil.Yueliang
 			self:leaveblock(fs)
 			luaK:patchtohere(fs, condexit)  -- false conditions finish the loop
 		end
-		
+
 		------------------------------------------------------------------------
 		-- parse a repeat-until control structure, body parsed by chunk()
 		-- * used in statements()
@@ -5185,7 +5189,7 @@ do -- nil.Yueliang
 			end
 			self:leaveblock(fs)  -- finish loop
 		end
-		
+
 		------------------------------------------------------------------------
 		-- parse the single expressions needed in numerical for loops
 		-- * used in fornum()
@@ -5197,7 +5201,7 @@ do -- nil.Yueliang
 			luaK:exp2nextreg(ls.fs, e)
 			return k
 		end
-		
+
 		------------------------------------------------------------------------
 		-- parse a for loop body for both versions of the for loop
 		-- * used in fornum(), forlist()
@@ -5221,7 +5225,7 @@ do -- nil.Yueliang
 			luaK:fixline(fs, line)  -- pretend that `OP_FOR' starts the loop
 			luaK:patchlist(fs, isnum and endfor or luaK:jump(fs), prep + 1)
 		end
-		
+
 		------------------------------------------------------------------------
 		-- parse a numerical for loop, calls forbody()
 		-- * used in forstat()
@@ -5246,7 +5250,7 @@ do -- nil.Yueliang
 			end
 			self:forbody(ls, base, line, 1, true)
 		end
-		
+
 		------------------------------------------------------------------------
 		-- parse a generic for loop, calls forbody()
 		-- * used in forstat()
@@ -5277,7 +5281,7 @@ do -- nil.Yueliang
 			luaK:checkstack(fs, 3)  -- extra space to call generator
 			self:forbody(ls, base, line, nvars - 3, false)
 		end
-		
+
 		------------------------------------------------------------------------
 		-- initial parsing for a for loop, calls fornum() or forlist()
 		-- * used in statements()
@@ -5300,7 +5304,7 @@ do -- nil.Yueliang
 			self:check_match(ls, "TK_END", "TK_FOR", line)
 			self:leaveblock(fs)  -- loop scope (`break' jumps to this point)
 		end
-		
+
 		------------------------------------------------------------------------
 		-- parse part of an if control structure, including the condition
 		-- * used in ifstat()
@@ -5313,7 +5317,7 @@ do -- nil.Yueliang
 			self:block(ls)  -- `then' part
 			return condexit
 		end
-		
+
 		------------------------------------------------------------------------
 		-- parse an if control structure
 		-- * used in statements()
@@ -5339,7 +5343,7 @@ do -- nil.Yueliang
 			luaK:patchtohere(fs, escapelist)
 			self:check_match(ls, "TK_END", "TK_IF", line)
 		end
-		
+
 		------------------------------------------------------------------------
 		-- parse a local function statement
 		-- * used in statements()
@@ -5356,7 +5360,7 @@ do -- nil.Yueliang
 			-- debug information will only see the variable after this point!
 			self:getlocvar(fs, fs.nactvar - 1).startpc = fs.pc
 		end
-		
+
 		------------------------------------------------------------------------
 		-- parse a local variable declaration statement
 		-- * used in statements()
@@ -5379,7 +5383,7 @@ do -- nil.Yueliang
 			self:adjust_assign(ls, nvars, nexps, e)
 			self:adjustlocalvars(ls, nvars)
 		end
-		
+
 		------------------------------------------------------------------------
 		-- parse a function name specification
 		-- * used in funcstat()
@@ -5397,7 +5401,7 @@ do -- nil.Yueliang
 			end
 			return needself
 		end
-		
+
 		------------------------------------------------------------------------
 		-- parse a function statement
 		-- * used in statements()
@@ -5411,7 +5415,7 @@ do -- nil.Yueliang
 			luaK:storevar(ls.fs, v, b)
 			luaK:fixline(ls.fs, line)  -- definition 'happens' in the first line
 		end
-		
+
 		------------------------------------------------------------------------
 		-- parse a function call with no returns or an assignment statement
 		-- * used in statements()
@@ -5429,7 +5433,7 @@ do -- nil.Yueliang
 				self:assignment(ls, v, 1)
 			end
 		end
-		
+
 		------------------------------------------------------------------------
 		-- parse a return statement
 		-- * used in statements()
@@ -5464,7 +5468,7 @@ do -- nil.Yueliang
 			end--if
 			luaK:ret(fs, first, nret)
 		end
-		
+
 		------------------------------------------------------------------------
 		-- initial parsing for statements, calls a lot of functions
 		-- * returns boolean instead of 0|1
@@ -5513,7 +5517,7 @@ do -- nil.Yueliang
 				return false  -- to avoid warnings
 			end--if c
 		end
-		
+
 		------------------------------------------------------------------------
 		-- parse a chunk, which consists of a bunch of statements
 		-- * used in parser(), body(), block(), repeatstat()
@@ -5531,22 +5535,22 @@ do -- nil.Yueliang
 			end
 			self:leavelevel(ls)
 		end
-		
+
 		-- }======================================================================
-		
-		
-		
-		
-		
+
+
+
+
+
 		luaX:init()  -- required by llex
 		local LuaState = {}  -- dummy, not actually used, but retained since
 		-- the intention is to complete a straight port
-		
+
 		------------------------------------------------------------------------
 		-- interfacing to yueliang
 		------------------------------------------------------------------------
-		
-		
+
+
 		return function (source, name)
 			name = name or 'compiled-lua'
 			-- luaZ:make_getF returns a file chunk reader
@@ -5556,17 +5560,17 @@ do -- nil.Yueliang
 			-- luaY:parser parses the input stream
 			-- func is the function prototype in tabular form; in C, func can
 			-- now be used directly by the VM, this can't be done in Lua
-		
+
 			local func = luaY:parser(LuaState, zio, nil, "@"..name)
 			-- luaU:make_setS returns a string chunk writer
 			local writer, buff = luaU:make_setS()
 			-- luaU:dump builds a binary chunk
 			luaU:dump(LuaState, func, writer, buff)
 			-- a string.dump equivalent in returned
-		
+
 			return buff.data
 		end
-		
+
 	end
 	fake_module_scripts[script] = module_script
 end
@@ -5574,7 +5578,7 @@ end
 
 -- Scripts:
 
-local function GVTTDG_fake_script() -- Close.LocalScript 
+local function NINAQIK_fake_script() -- Close.LocalScript 
 	local script = Instance.new('LocalScript', Close)
 	local req = require
 	local require = function(obj)
@@ -5591,24 +5595,8 @@ local function GVTTDG_fake_script() -- Close.LocalScript
 		d4vUI:Destroy()
 	end)
 end
-coroutine.wrap(GVTTDG_fake_script)()
-local function CEYEN_fake_script() -- Topbar.DragControl 
-	local script = Instance.new('LocalScript', Topbar)
-	local req = require
-	local require = function(obj)
-		local fake = fake_module_scripts[obj]
-		if fake then
-			return fake()
-		end
-		return req(obj)
-	end
-
-	local frame = script.Parent
-	frame.Active = true
-	frame.Draggable = true
-end
-coroutine.wrap(CEYEN_fake_script)()
-local function UKJDJ_fake_script() -- ExecuteServer.LocalScript 
+coroutine.wrap(NINAQIK_fake_script)()
+local function HKPM_fake_script() -- ExecuteServer.LocalScript 
 	local script = Instance.new('LocalScript', ExecuteServer)
 	local req = require
 	local require = function(obj)
@@ -5625,8 +5613,8 @@ local function UKJDJ_fake_script() -- ExecuteServer.LocalScript
 		remote:FireServer(code.Text)
 	end)
 end
-coroutine.wrap(UKJDJ_fake_script)()
-local function OZYBM_fake_script() -- Clear.LocalScript 
+coroutine.wrap(HKPM_fake_script)()
+local function WPPVBC_fake_script() -- Clear.LocalScript 
 	local script = Instance.new('LocalScript', Clear)
 	local req = require
 	local require = function(obj)
@@ -5642,8 +5630,8 @@ local function OZYBM_fake_script() -- Clear.LocalScript
 		txt.Text = ""
 	end)
 end
-coroutine.wrap(OZYBM_fake_script)()
-local function NUOTT_fake_script() -- MainFrame.Script 
+coroutine.wrap(WPPVBC_fake_script)()
+local function TJZDY_fake_script() -- MainFrame.Script 
 	local script = Instance.new('Script', MainFrame)
 	local req = require
 	local require = function(obj)
@@ -5659,8 +5647,8 @@ local function NUOTT_fake_script() -- MainFrame.Script
 		require(script.Loadstring)(getstuff)()
 	end)
 end
-coroutine.wrap(NUOTT_fake_script)()
-local function OTUDZC_fake_script() -- ExecuteClient.LocalScript 
+coroutine.wrap(TJZDY_fake_script)()
+local function NVNCMQ_fake_script() -- ExecuteClient.LocalScript 
 	local script = Instance.new('LocalScript', ExecuteClient)
 	local req = require
 	local require = function(obj)
@@ -5674,7 +5662,7 @@ local function OTUDZC_fake_script() -- ExecuteClient.LocalScript
 	local button = script.Parent
 	local codeTextBox = button.Parent:WaitForChild("Code")
 	local loadstringModule = button.Parent.Script:WaitForChild("Loadstring")
-	
+
 	button.MouseButton1Click:Connect(function()
 		local code = codeTextBox.Text
 		if code and code ~= "" then
@@ -5686,4 +5674,20 @@ local function OTUDZC_fake_script() -- ExecuteClient.LocalScript
 		end
 	end)
 end
-coroutine.wrap(OTUDZC_fake_script)()
+coroutine.wrap(NVNCMQ_fake_script)()
+local function HYDNI_fake_script() -- MainFrame.DragControl 
+	local script = Instance.new('LocalScript', MainFrame)
+	local req = require
+	local require = function(obj)
+		local fake = fake_module_scripts[obj]
+		if fake then
+			return fake()
+		end
+		return req(obj)
+	end
+
+	local frame = script.Parent
+	frame.Active = true
+	frame.Draggable = true
+end
+coroutine.wrap(HYDNI_fake_script)()
